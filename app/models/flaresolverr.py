@@ -1,5 +1,6 @@
 from typing import List, Dict, Any, Literal, Optional, Tuple, Union
 from pydantic import BaseModel, Field, field_validator, model_validator
+import re
 import time
 from urllib.parse import quote
 
@@ -31,10 +32,19 @@ def _proxy_userinfo(username: Optional[str], password: Optional[str]) -> str:
     A username alone (token-style providers) is kept; a password without a username is not."""
     if not username:
         return ""
-    userinfo = quote(username, safe="")
+    userinfo = _quote_userinfo(username)
     if password:
-        userinfo += f":{quote(password, safe='')}"
+        userinfo += f":{_quote_userinfo(password)}"
     return f"{userinfo}@"
+
+
+# RFC 3986 unreserved characters never need encoding; skipping quote() for them keeps the
+# common case as cheap as it was before credentials were encoded at all.
+_UNRESERVED_RE = re.compile(r"[A-Za-z0-9._~-]*")
+
+
+def _quote_userinfo(value: str) -> str:
+    return value if _UNRESERVED_RE.fullmatch(value) else quote(value, safe="")
 
 
 def _with_proxy_credentials(url: str, username: Optional[str], password: Optional[str]) -> str:
