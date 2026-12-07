@@ -130,7 +130,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 
 # fpgen's model lives in the root-owned venv and is refetched once its mtime is five weeks
 # old, which a PUID/PGID user can't do. Re-stamp it as root; a no-op when COPY kept mtimes.
-RUN python -c "from camoufox.fpgen_model import ensure_fpgen_model; ensure_fpgen_model()"
+# Camoufox 0.5.10+ draws fingerprints in its camoucore driver and has no fpgen_model module,
+# so the step is skipped there (the build resolves the newest release, prereleases included).
+RUN python -c "import importlib, importlib.util; importlib.util.find_spec('camoufox.fpgen_model') and importlib.import_module('camoufox.fpgen_model').ensure_fpgen_model()"
 
 COPY --from=deps /app/.cache/camoufox /app/.cache/camoufox
 
