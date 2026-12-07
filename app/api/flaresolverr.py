@@ -102,7 +102,8 @@ async def flaresolverr_api(req: V1Request):
                 status="error",
                 message="Error: Parameter 'url' is required for request commands",
                 startTimestamp=start_ts,
-                endTimestamp=int(time.time() * 1000)
+                endTimestamp=int(time.time() * 1000),
+                version=settings.VERSION,
             )
         
         try:
@@ -132,6 +133,8 @@ async def flaresolverr_api(req: V1Request):
             # plus the reason when it's an unsolved challenge (whose text we compose ourselves).
             if isinstance(e, ChallengeNotSolvedError):
                 detail = f"Error solving the challenge: {e}"
+            elif isinstance(e, SSRFBlockedError):
+                detail = f"SSRF validation failed: {e}"
             elif isinstance(e, TimeoutError):
                 detail = "Error: request maxTimeout exhausted (including session setup and browser queue)"
             elif isinstance(e, RequestConfigError):
@@ -175,7 +178,8 @@ async def flaresolverr_api(req: V1Request):
                 status="error",
                 message="Error: Parameter 'session' is required for sessions.destroy",
                 startTimestamp=start_ts,
-                endTimestamp=int(time.time() * 1000)
+                endTimestamp=int(time.time() * 1000),
+                version=settings.VERSION,
             )
         
         success = await session_manager.destroy_session_async(req.session)
@@ -247,6 +251,9 @@ async def native_scrape_api(req: ScrapeRequest):
         raise HTTPException(status_code=400, detail=f"SSRF validation failed: {e}")
     except RequestConfigError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except TimeoutError:
+        logger.warning(f"[ScrapeAPI] Scrape timed out for {req.url}")
+        raise HTTPException(status_code=504, detail=f"Request maxTimeout exhausted (request_id: {get_request_id()})")
     except Exception as e:
         logger.error(f"[ScrapeAPI] Scrape failed for {req.url}: {e}", exc_info=True)
         detail = f"Scrape failed: {e}" if isinstance(e, ChallengeNotSolvedError) else "Scrape failed"
@@ -329,7 +336,11 @@ async def transparent_proxy(
         raise HTTPException(status_code=400, detail="Missing target 'url' parameter")
 
     body = await request.body()
-    post_data = body.decode("utf-8") if body else None
+    try:
+        post_data = body.decode("utf-8") if body else None
+    except UnicodeDecodeError:
+        # postData is text end to end (Tier 1 body, the browser's form submit); say so instead of a 500.
+        raise HTTPException(status_code=400, detail="Request body must be UTF-8 text; binary bodies are not supported")
 
     # Forward session and proxy if specified via query or custom headers
     resolved_session = session or request.headers.get("x-solverr-session") or request.query_params.get("session")

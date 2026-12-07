@@ -134,7 +134,7 @@ class SessionManager:
             client = redis.Redis.from_url(self.redis_url, decode_responses=True, socket_connect_timeout=2)
             client.ping()
             self.redis_client = client
-            logger.info(f"[SessionManager] Connected to distributed Redis session backend at {self.redis_url}")
+            logger.info(f"[SessionManager] Connected to distributed Redis session backend at {sanitize_proxy_url(self.redis_url)}")
             self._migrate_local_sessions_to_redis(client)
             # Migration may have invalidated the client, so don't return the stale local.
             return self.redis_client
@@ -175,10 +175,14 @@ class SessionManager:
             logger.debug(f"[SessionManager] Redis persist error for '{sess.session_id}': {e}")
             self._invalidate_redis()
 
-    def _load_from_redis(self, session_id: str) -> Optional[Session]:
+    _REDIS_UNAVAILABLE = object()
+
+    def _read_redis(self, session_id: str):
+        """The session as Redis has it: a Session, None when Redis has no (live) copy, or
+        _REDIS_UNAVAILABLE when Redis can't be asked, so the caller falls back to local state."""
         redis_client = self._redis()
         if not redis_client:
-            return None
+            return self._REDIS_UNAVAILABLE
         try:
             key = f"{REDIS_KEY_PREFIX}{session_id}"
             raw = redis_client.get(key)
@@ -192,7 +196,11 @@ class SessionManager:
         except Exception as e:
             logger.debug(f"[SessionManager] Redis load error for '{session_id}': {e}")
             self._invalidate_redis()
-            return None
+            return self._REDIS_UNAVAILABLE
+
+    def _load_from_redis(self, session_id: str) -> Optional[Session]:
+        sess = self._read_redis(session_id)
+        return None if sess is self._REDIS_UNAVAILABLE else sess
 
     def create_session(self, session_id: Optional[str] = None, proxy: Optional[str] = None, ttl: int = 7200) -> str:
         sid = session_id or str(uuid.uuid4())
@@ -216,11 +224,18 @@ class SessionManager:
         self._delete(oldest_id)
 
     def get_session(self, session_id: str) -> Optional[Session]:
-        sess = self._sessions.get(session_id)
-        if not sess:
-            sess = self._load_from_redis(session_id)
-            if sess:
-                self._sessions[session_id] = sess
+        # With Redis up it is the source of truth: another replica may have added cookies to this
+        # session or destroyed it, and a stale local copy would overwrite the former and resurrect
+        # the latter. Sessions created during an outage are migrated on reconnect, before this read.
+        remote = self._read_redis(session_id)
+        if remote is self._REDIS_UNAVAILABLE:
+            sess = self._sessions.get(session_id)
+        elif remote is None:
+            self._sessions.pop(session_id, None)
+            sess = None
+        else:
+            sess = remote
+            self._sessions[session_id] = sess
         if sess:
             if sess.is_expired():
                 logger.info(f"[SessionManager] Pruning expired session '{session_id}' on access")
@@ -325,6 +340,11 @@ async def apply_session(req: V1Request) -> Optional[Dict[str, Any]]:
         return None
     sess = await session_manager.get_session_async(req.session)
     if not sess:
+        # FlareSolverr creates a session named by a request command on first use; without this an
+        # unknown, expired or evicted id silently dropped every cookie the solve earned.
+        logger.info(f"[SessionManager] Session '{req.session}' not found; creating it")
+        ttl = req.session_ttl or (req.session_ttl_minutes or 0) * 60 or 7200
+        await session_manager.create_session_async(session_id=req.session, proxy=req.get_proxy_url(), ttl=ttl)
         return None
     if req.session_ttl_minutes and req.session_ttl_minutes > 0 and time.time() - sess.created_at > req.session_ttl_minutes * 60:
         # FlareSolverr's session_ttl_minutes: an older session starts over (same id and proxy, no cookies).

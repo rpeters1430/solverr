@@ -18,6 +18,7 @@ from app.config import settings
 from app.events import event_broadcaster
 from app.history import request_history
 from app.security import check_target_url_async
+from app.logging_config import sanitize_proxy_url
 from app.solver.proxy_pool import fallback_proxy_pool
 
 
@@ -282,6 +283,13 @@ class HybridSolverEngine:
             logger.info(f"[HybridEngine] Coalescing duplicate concurrent solve for {url}...")
             try:
                 return await asyncio.shield(existing)
+            except asyncio.CancelledError:
+                # The owner was cancelled (its client went away or its own timeout fired), which
+                # says nothing about this request: retry, unless this task itself is being cancelled.
+                task = asyncio.current_task()
+                if existing.cancelled() and not (task and task.cancelling()):
+                    continue
+                raise
             except Exception:
                 continue
 
@@ -578,7 +586,7 @@ class HybridSolverEngine:
                 return await self._solve_via_fallback_proxies(url, budget, _browser_kwargs, share_cache, e, require_cookies=require_cookies)
 
             metrics.record_failure()
-            event_broadcaster.emit("solve_error", {"url": url, "error": str(e)})
+            event_broadcaster.emit("solve_error", {"url": url, "error": sanitize_proxy_url(str(e))})
             logger.error(f"[HybridEngine] Level 3 Stealth Browser solve FAILED for {url}: {type(e).__name__} - {e}")
             raise e
 
@@ -595,14 +603,15 @@ class HybridSolverEngine:
             if fallback_proxy is None:
                 break
             tried.append(fallback_proxy)
-            await check_target_url_async(fallback_proxy, label="Fallback proxy")
-            logger.info(f"[HybridEngine] Tier 4 attempt {len(tried)}/{attempts} via {fallback_proxy} (remaining budget: {budget.remaining_s:.1f}s)")
+            logger.info(f"[HybridEngine] Tier 4 attempt {len(tried)}/{attempts} via {sanitize_proxy_url(fallback_proxy)} (remaining budget: {budget.remaining_s:.1f}s)")
             try:
+                # Inside the try: one misconfigured or unresolvable proxy must not end the whole Tier 4 rotation.
+                await check_target_url_async(fallback_proxy, label="Fallback proxy")
                 attempt_ms = max(1, budget.remaining_ms)
                 solution = await asyncio.wait_for(browser_pool.solve(**browser_kwargs(fallback_proxy, attempt_ms)), attempt_ms / 1000)
             except Exception as fallback_err:
                 fallback_proxy_pool.report(fallback_proxy, ok=False)
-                logger.warning(f"[HybridEngine] Tier 4 Fallback Proxy attempt via {fallback_proxy} failed for {url}: {type(fallback_err).__name__} - {fallback_err}")
+                logger.warning(f"[HybridEngine] Tier 4 Fallback Proxy attempt via {sanitize_proxy_url(fallback_proxy)} failed for {url}: {type(fallback_err).__name__} - {fallback_err}")
                 last_error = fallback_err
                 continue
             if require_cookies and not usable_cookies(solution.cookies, url):
@@ -626,7 +635,7 @@ class HybridSolverEngine:
 
         logger.error(f"[HybridEngine] Tier 4 Fallback Proxy solve also FAILED for {url}: {last_error}")
         metrics.record_failure()
-        event_broadcaster.emit("solve_error", {"url": url, "error": str(last_error)})
+        event_broadcaster.emit("solve_error", {"url": url, "error": sanitize_proxy_url(str(last_error))})
         raise last_error
 
 solver_engine = HybridSolverEngine()

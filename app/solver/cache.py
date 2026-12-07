@@ -9,6 +9,7 @@ from typing import Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 from app.models.flaresolverr import CookieModel
 from app.config import settings
+from app.logging_config import sanitize_proxy_url
 
 logger = logging.getLogger("solverr.cache")
 
@@ -79,7 +80,7 @@ class CookieCache:
             client = redis.Redis.from_url(self.redis_url, decode_responses=True, socket_connect_timeout=2)
             client.ping()
             self.redis_client = client
-            logger.info(f"[CookieCache] Connected to distributed Redis cache backend at {self.redis_url}")
+            logger.info(f"[CookieCache] Connected to distributed Redis cache backend at {sanitize_proxy_url(self.redis_url)}")
             self._migrate_local_store_to_redis(client)
             # Migration may have invalidated the client, so don't return the stale local.
             return self.redis_client
@@ -194,12 +195,12 @@ class CookieCache:
 
         if self._redis():
             try:
-                keys = self._scan_keys(f"solverr:cookie:{target_domain}:*")
-                # Also check the parent domain.
+                # Every parent domain too (a.b.example.com -> b.example.com, example.com), like the
+                # local store: a cookie set for .b.example.com used to be invisible here.
                 parts = target_domain.split(".")
-                if len(parts) > 2:
-                    parent_domain = ".".join(parts[-2:])
-                    keys += self._scan_keys(f"solverr:cookie:{parent_domain}:*")
+                keys = []
+                for i in range(max(1, len(parts) - 1)):
+                    keys += self._scan_keys(f"solverr:cookie:{'.'.join(parts[i:])}:*")
 
                 unique_keys = list(set(keys))
                 raw_values = self.redis_client.mget(unique_keys) if unique_keys else []
@@ -547,7 +548,10 @@ class CookieCache:
         while True:
             await asyncio.sleep(DEBOUNCE_SECONDS)
             self._save_pending = False
-            await loop.run_in_executor(None, self._save_to_disk)
+            # Under the store lock: set_cookies() runs in another thread, and json.dump over a dict
+            # it's resizing fails ("dictionary changed size during iteration"), dropping the save.
+            async with self._async_lock:
+                await loop.run_in_executor(None, self._save_to_disk)
             if not self._save_pending:
                 break
             # A write landed during the flush; loop so it isn't dropped.

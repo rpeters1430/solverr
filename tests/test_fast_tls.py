@@ -385,9 +385,9 @@ class TestFastTLSSessionPool(unittest.IsolatedAsyncioTestCase):
              patch("app.solver.fast_tls.check_target_url_async", new=AsyncMock(side_effect=validate)):
             engine = FastTLSEngine()
             engine._pool_enabled = False
-            challenged, solution = await engine.request("https://example.com/start")
-        self.assertTrue(challenged)
-        self.assertIsNone(solution)
+            # Raised, not swallowed: swallowing it used to escalate the request to the browser.
+            with self.assertRaises(SSRFBlockedError):
+                await engine.request("https://example.com/start")
         self.assertEqual(mock_session.get.await_count, 1)
     async def test_cookies_preserved_and_merged_in_fast_tls_solution(self):
         from unittest.mock import AsyncMock, patch, MagicMock

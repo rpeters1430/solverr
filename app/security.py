@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from urllib.parse import urlparse
 
 from app.config import settings
+# Error text reaches API clients; a fallback proxy's credentials are the operator's, not theirs.
+from app.logging_config import sanitize_proxy_url
 
 
 class SSRFBlockedError(Exception):
@@ -86,7 +88,7 @@ def _validated_host(url: str, label: str) -> str | None:
         host = parsed.hostname
         scheme = parsed.scheme.lower() if parsed.scheme else ""
     except Exception as exc:
-        raise SSRFBlockedError(f"{label} URL '{url}' is invalid") from exc
+        raise SSRFBlockedError(f"{label} URL '{sanitize_proxy_url(url)}' is invalid") from exc
 
     if label == "Browser request":
         if scheme and scheme not in _ALLOWED_TARGET_SCHEMES:
@@ -103,7 +105,7 @@ def _validated_host(url: str, label: str) -> str | None:
             )
 
     if not host:
-        raise SSRFBlockedError(f"{label} URL '{url}' is missing a valid hostname")
+        raise SSRFBlockedError(f"{label} URL '{sanitize_proxy_url(url)}' is missing a valid hostname")
 
     if _host_policy_allows_private(host, label):
         return None

@@ -6,6 +6,7 @@ import re
 import time
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Any, Tuple
+from urllib.parse import unquote, urlsplit
 from playwright.async_api import Page
 
 from app.config import settings
@@ -116,6 +117,24 @@ def _describe_solve_error(e: BaseException, tier_timeout: float, tier_label: str
         except Exception:
             return RuntimeError(msg)
     return e
+
+
+def playwright_proxy(proxy_url: str) -> Dict[str, str]:
+    """Playwright's proxy dict for a proxy URL. Playwright keeps only scheme://host:port of `server`
+    and silently drops any `user:pass@` in it, so the credentials must travel as their own fields."""
+    parsed = urlsplit(proxy_url if "://" in proxy_url else f"http://{proxy_url}")
+    if not (parsed.username or parsed.password):
+        return {"server": proxy_url}
+    host = parsed.hostname or ""
+    if ":" in host:
+        host = f"[{host}]"
+    port = f":{parsed.port}" if parsed.port else ""
+    pw_proxy = {"server": f"{parsed.scheme}://{host}{port}"}
+    if parsed.username:
+        pw_proxy["username"] = unquote(parsed.username)
+    if parsed.password:
+        pw_proxy["password"] = unquote(parsed.password)
+    return pw_proxy
 
 
 def _context_options(browser_storage: Optional[Dict[str, Any]], proxy: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
@@ -403,8 +422,10 @@ class BrowserPool:
             start_time = time.monotonic()
             active_ua = user_agent or settings.DEFAULT_USER_AGENT
             pw_proxy = None
+            proxy_url = None
             if proxy and "url" in proxy and proxy["url"]:
-                pw_proxy = {"server": proxy["url"]}
+                proxy_url = proxy["url"]
+                pw_proxy = playwright_proxy(proxy_url)
                 logger.info(f"[BrowserPool] Routing request through proxy: {sanitize_proxy_url(proxy['url'])}")
 
             if not CAMOUFOX_AVAILABLE:
@@ -463,7 +484,7 @@ class BrowserPool:
                 sol = await asyncio.wait_for(
                     self._solve_with_ephemeral_camoufox(
                         url=url, method=method, post_data=post_data, cookies=cookies, pw_proxy=pw_proxy,
-                        user_agent=user_agent, timeout_ms=ephemeral_timeout_ms, active_ua=active_ua, headers=headers,
+                        proxy_url=proxy_url, user_agent=user_agent, timeout_ms=ephemeral_timeout_ms, active_ua=active_ua, headers=headers,
                         start_time=start_time, wait_selector=wait_selector, wait_delay_ms=wait_delay_ms,
                         capture_screenshot=capture_screenshot, screenshot_full_page=screenshot_full_page,
                         screenshot_selector=screenshot_selector, extract_records=extract_records,
@@ -634,6 +655,7 @@ class BrowserPool:
         disable_media: bool = False,
         debug_capture: Optional[Tuple[str, ...]] = None,
         solve_embedded_captchas: bool = True,
+        proxy_url: Optional[str] = None,
     ) -> SolutionModel:
         """Non-pooled launch for requests with their own proxy or user_agent, both fixed at launch."""
         # timeout_ms is what's left when this attempt starts, so its clock starts here (launch included).
@@ -681,7 +703,8 @@ class BrowserPool:
                 timeout_ms=timeout_ms,
                 deadline=deadline,
                 active_ua=active_ua,
-                proxy_url=pw_proxy["server"] if pw_proxy else None,
+                # The paid solver needs the credentials too, so it gets the full URL, not Playwright's split.
+                proxy_url=proxy_url or (pw_proxy["server"] if pw_proxy else None),
                 headers=headers,
                 start_time=start_time,
                 wait_selector=wait_selector,

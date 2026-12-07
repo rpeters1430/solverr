@@ -1,5 +1,6 @@
 import asyncio
 import os
+import re
 import psutil
 import logging
 from typing import Optional
@@ -78,7 +79,9 @@ async def export_cookies(format: str = "netscape", domain: Optional[str] = None)
     """Export cached cookies in Netscape format or JSON."""
     if format.lower() in ["netscape", "txt"]:
         content = await cookie_cache.export_netscape_async(domain_filter=domain)
-        filename = f"cookies_{domain or 'all'}.txt"
+        # The domain is caller input going into a header: keep it to filename-safe characters.
+        safe_domain = re.sub(r"[^A-Za-z0-9._-]", "_", domain) if domain else "all"
+        filename = f"cookies_{safe_domain}.txt"
         return PlainTextResponse(
             content,
             media_type="text/plain",
