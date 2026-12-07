@@ -14,6 +14,7 @@ from app.models.flaresolverr import CookieModel, SolutionModel
 from app.solver.captcha_solver import captcha_solver
 from app.logging_config import sanitize_proxy_url
 from app.egress_proxy import egress_proxy
+from app.failure_snapshots import failure_snapshots, snapshot_wanted
 
 from app.solver.browser.pool import CamoufoxPool, CAMOUFOX_AVAILABLE, browser_is_connected, firefox_user_prefs
 from app.solver.browser.challenges import (
@@ -213,6 +214,36 @@ async def _safe_title(page: Page) -> str:
         return await page.title()
     except Exception:
         return ""
+
+
+# A snapshot must not eat into a failing request's remaining budget for long.
+SNAPSHOT_CONTENT_TIMEOUT_SECONDS = 2.0
+SNAPSHOT_SCREENSHOT_TIMEOUT_SECONDS = 3.0
+
+
+async def _capture_failure_snapshot(page: Page, url: str, exc: ChallengeNotSolvedError,
+                                    http_status: Optional[int], attempt: str) -> Optional[str]:
+    """Save what the page showed when the challenge went unsolved; never raises."""
+    try:
+        try:
+            html = await asyncio.wait_for(page.content(), timeout=SNAPSHOT_CONTENT_TIMEOUT_SECONDS)
+        except Exception:
+            html = ""
+        try:
+            screenshot = await page.screenshot(
+                type="jpeg", quality=60, timeout=SNAPSHOT_SCREENSHOT_TIMEOUT_SECONDS * 1000
+            )
+        except Exception:
+            screenshot = None
+        title = await _safe_title(page)
+        return await asyncio.to_thread(
+            failure_snapshots.save,
+            url=url, final_url=page.url or url, challenge=exc.challenge, reason=exc.reason,
+            title=title, http_status=http_status, html=html, screenshot=screenshot, attempt=attempt,
+        )
+    except Exception as e:
+        logger.warning(f"[FailureSnapshots] Could not save a snapshot for {url}: {e}")
+        return None
 
 
 def _header_value(headers: Dict[str, str], name: str) -> str:
@@ -1241,24 +1272,31 @@ class BrowserPool:
 
         logger.info(f"[BrowserPool] Initial page load complete (HTTP Status: {initial_status}, Title: '{initial_title}')")
 
-        loop_result = await self._run_challenge_loop(
-            context=context, page=page, url=url, method=method, post_data=post_data,
-            deadline=deadline, active_ua=active_ua, proxy_url=proxy_url,
-            solve_embedded_captchas=solve_embedded_captchas, cf_capture_key=cf_capture_key,
-            target_host=target_host, sensor_baseline=sensor_baseline,
-            last_main_status=last_main_status, last_main_headers=last_main_headers,
-        )
-        await self._maybe_captcha_escalate(page, url, loop_result)
-        return await self._finalize_solution(
-            page=page, context=context, url=url, deadline=deadline, active_ua=active_ua,
-            start_time=start_time, wait_selector=wait_selector, wait_delay_ms=wait_delay_ms,
-            capture_screenshot=capture_screenshot, screenshot_full_page=screenshot_full_page,
-            screenshot_selector=screenshot_selector, extract_records=extract_records,
-            follow_meta_refresh=follow_meta_refresh, capture_storage=capture_storage,
-            capture=capture,
-            last_main_headers=last_main_headers, last_main_response=last_main_response,
-            response=response, loop_result=loop_result,
-        )
+        try:
+            loop_result = await self._run_challenge_loop(
+                context=context, page=page, url=url, method=method, post_data=post_data,
+                deadline=deadline, active_ua=active_ua, proxy_url=proxy_url,
+                solve_embedded_captchas=solve_embedded_captchas, cf_capture_key=cf_capture_key,
+                target_host=target_host, sensor_baseline=sensor_baseline,
+                last_main_status=last_main_status, last_main_headers=last_main_headers,
+            )
+            await self._maybe_captcha_escalate(page, url, loop_result)
+            return await self._finalize_solution(
+                page=page, context=context, url=url, deadline=deadline, active_ua=active_ua,
+                start_time=start_time, wait_selector=wait_selector, wait_delay_ms=wait_delay_ms,
+                capture_screenshot=capture_screenshot, screenshot_full_page=screenshot_full_page,
+                screenshot_selector=screenshot_selector, extract_records=extract_records,
+                follow_meta_refresh=follow_meta_refresh, capture_storage=capture_storage,
+                capture=capture,
+                last_main_headers=last_main_headers, last_main_response=last_main_response,
+                response=response, loop_result=loop_result,
+            )
+        except ChallengeNotSolvedError as exc:
+            if snapshot_wanted():
+                exc.snapshot_id = await _capture_failure_snapshot(
+                    page, url, exc, last_main_status.get("code"), "proxy" if proxy_url else "direct"
+                )
+            raise
 
 
 

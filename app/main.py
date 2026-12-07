@@ -25,6 +25,7 @@ from app.solver.sessions import session_manager
 from app.solver.cache import cookie_cache
 from app.egress_proxy import egress_proxy
 from app.forward_proxy import forward_proxy
+from app.jobs import job_manager
 from app.proxy_certificates import ProxyCertificateAuthority
 
 setup_logging(settings.LOG_LEVEL)
@@ -84,6 +85,7 @@ async def lifespan(app: FastAPI):
         logger.info("Shutting down Solverr Engine...")
         cleanup_task.cancel()
         maintenance_task.cancel()
+        await job_manager.close()
         await browser_pool.close()
         await fast_tls_engine.close()
 

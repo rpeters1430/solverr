@@ -25,26 +25,30 @@ class RequestHistory:
         conn.execute("""CREATE TABLE IF NOT EXISTS requests (
             id INTEGER PRIMARY KEY, timestamp REAL NOT NULL, domain TEXT NOT NULL,
             tier TEXT NOT NULL, outcome TEXT NOT NULL, http_status INTEGER,
-            duration_ms REAL NOT NULL, challenge TEXT, failure_type TEXT
+            duration_ms REAL NOT NULL, challenge TEXT, failure_type TEXT, snapshot_id TEXT
         )""")
+        # Databases created before failure snapshots existed lack the column.
+        if "snapshot_id" not in {row[1] for row in conn.execute("PRAGMA table_info(requests)")}:
+            conn.execute("ALTER TABLE requests ADD COLUMN snapshot_id TEXT")
         return conn
 
     async def record(self, url: str, tier: str, outcome: str, duration_ms: float,
                      http_status: int | None = None, challenge: str | None = None,
-                     failure_type: str | None = None):
+                     failure_type: str | None = None, snapshot_id: str | None = None):
         if self.limit <= 0:
             return
         # Hostname drops path/query/userinfo; do not persist arbitrary error messages.
         domain = (urlsplit(url).hostname or "unknown").lower()[:253]
         row = (time.time(), domain, tier[:40], outcome[:20], http_status,
-               round(duration_ms, 1), (challenge or "")[:40], (failure_type or "")[:80])
+               round(duration_ms, 1), (challenge or "")[:40], (failure_type or "")[:80],
+               (snapshot_id or None) and snapshot_id[:32])
         async with self._lock:
             await asyncio.to_thread(self._insert, row)
 
     def _insert(self, row):
         with closing(self._connect()) as conn:
             with conn:
-                conn.execute("INSERT INTO requests (timestamp,domain,tier,outcome,http_status,duration_ms,challenge,failure_type) VALUES (?,?,?,?,?,?,?,?)", row)
+                conn.execute("INSERT INTO requests (timestamp,domain,tier,outcome,http_status,duration_ms,challenge,failure_type,snapshot_id) VALUES (?,?,?,?,?,?,?,?,?)", row)
                 conn.execute("DELETE FROM requests WHERE id <= (SELECT MAX(id) - ? FROM requests)", (self.limit,))
 
     async def recent(self, limit: int = 100, domain: str | None = None,
@@ -56,7 +60,7 @@ class RequestHistory:
             return await asyncio.to_thread(self._recent, min(max(limit, 1), 500), domain, outcome, tier, hours)
 
     def _recent(self, limit, domain, outcome, tier, hours):
-        sql = "SELECT timestamp,domain,tier,outcome,http_status,duration_ms,challenge,failure_type FROM requests WHERE timestamp >= ?"
+        sql = "SELECT timestamp,domain,tier,outcome,http_status,duration_ms,challenge,failure_type,snapshot_id FROM requests WHERE timestamp >= ?"
         params = [time.time() - min(max(hours, 1), 168) * 3600]
         if domain:
             sql += " AND domain = ?"

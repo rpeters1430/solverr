@@ -163,6 +163,22 @@ class Settings:
     HISTORY_MAX_RECORDS: int = int(os.getenv("HISTORY_MAX_RECORDS", "5000"))
     MAX_SCREENSHOT_HEIGHT_PX: int = int(os.getenv("MAX_SCREENSHOT_HEIGHT_PX", "8000"))
 
+    # Failure snapshots (app/failure_snapshots.py): HTML + screenshot of an unsolved challenge,
+    # never for requests carrying a session, cookies or Authorization.
+    FAILURE_SNAPSHOTS_ENABLED: bool = os.getenv("FAILURE_SNAPSHOTS_ENABLED", "true").lower() in ("true", "1", "yes")
+    FAILURE_SNAPSHOT_DIR: str = os.getenv("FAILURE_SNAPSHOT_DIR", "data/failure_snapshots")
+    FAILURE_SNAPSHOT_MAX: int = int(os.getenv("FAILURE_SNAPSHOT_MAX", "50"))
+    FAILURE_SNAPSHOT_MAX_HTML_KB: int = int(os.getenv("FAILURE_SNAPSHOT_MAX_HTML_KB", "1024"))
+
+    # Async scrape jobs (app/jobs.py): POST /scrape/async, GET /jobs/{id}.
+    # Finished jobs are kept this long; with REDIS_URL they are shared across replicas.
+    ASYNC_JOB_TTL_SECONDS: int = int(os.getenv("ASYNC_JOB_TTL_SECONDS", "3600"))
+    # Queued + running jobs this process accepts before answering 429.
+    MAX_ASYNC_JOBS: int = int(os.getenv("MAX_ASYNC_JOBS", "100"))
+    ASYNC_JOB_WEBHOOK_TIMEOUT_SECONDS: float = float(os.getenv("ASYNC_JOB_WEBHOOK_TIMEOUT_SECONDS", "10"))
+    # When set, webhook deliveries carry X-Solverr-Signature: sha256=<HMAC-SHA256 of the body>.
+    ASYNC_JOB_WEBHOOK_SECRET: Optional[str] = os.getenv("ASYNC_JOB_WEBHOOK_SECRET") or None
+
     # Local-backend bounds only; Redis relies on TTL expiry instead.
     MAX_CACHE_DOMAINS: int = int(os.getenv("MAX_CACHE_DOMAINS", "1000"))
     MAX_COOKIES_PER_DOMAIN: int = int(os.getenv("MAX_COOKIES_PER_DOMAIN", "100"))

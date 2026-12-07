@@ -5,7 +5,7 @@ import psutil
 import logging
 from typing import Optional
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import PlainTextResponse, JSONResponse
+from fastapi.responses import PlainTextResponse, JSONResponse, Response
 from app.models.flaresolverr import TestRequestModel, V1Request
 from app.solver.engine import RequestConfigError, metrics, solver_engine
 from app.solver.cache import cookie_cache
@@ -16,6 +16,7 @@ from app.config import settings
 from app.logging_config import get_request_id
 from app.security import SSRFBlockedError
 from app.history import request_history
+from app.failure_snapshots import failure_snapshots
 
 logger = logging.getLogger("solverr.api.dashboard")
 router = APIRouter()
@@ -30,6 +31,58 @@ async def get_history(limit: int = Query(100, ge=1, le=500), domain: Optional[st
 async def get_history_summary(domain: Optional[str] = None, outcome: Optional[str] = None,
                               tier: Optional[str] = None, hours: int = Query(24, ge=1, le=168)):
     return await request_history.summary(domain, outcome, tier, hours)
+
+# Snapshot HTML is a third-party page: served as inert text, never rendered on the dashboard's origin.
+_INERT_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "sandbox; default-src 'none'",
+    "Cache-Control": "no-store",
+}
+
+
+@router.get("/snapshots")
+async def list_snapshots(limit: int = Query(50, ge=1, le=500)):
+    return {
+        "enabled": settings.FAILURE_SNAPSHOTS_ENABLED,
+        "snapshots": await asyncio.to_thread(failure_snapshots.list, limit),
+    }
+
+
+@router.get("/snapshots/{snapshot_id}")
+async def get_snapshot(snapshot_id: str):
+    meta = await asyncio.to_thread(failure_snapshots.get, snapshot_id)
+    if not meta:
+        raise HTTPException(status_code=404, detail="Snapshot not found")
+    return meta
+
+
+@router.get("/snapshots/{snapshot_id}/html")
+async def get_snapshot_html(snapshot_id: str):
+    html = await asyncio.to_thread(failure_snapshots.html, snapshot_id)
+    if html is None:
+        raise HTTPException(status_code=404, detail="Snapshot not found")
+    return PlainTextResponse(html, headers=_INERT_HEADERS)
+
+
+@router.get("/snapshots/{snapshot_id}/screenshot")
+async def get_snapshot_screenshot(snapshot_id: str):
+    image = await asyncio.to_thread(failure_snapshots.screenshot, snapshot_id)
+    if image is None:
+        raise HTTPException(status_code=404, detail="Snapshot has no screenshot")
+    return Response(content=image, media_type="image/jpeg", headers=_INERT_HEADERS)
+
+
+@router.delete("/snapshots/{snapshot_id}")
+async def delete_snapshot(snapshot_id: str):
+    if not await asyncio.to_thread(failure_snapshots.delete, snapshot_id):
+        raise HTTPException(status_code=404, detail="Snapshot not found")
+    return {"status": "ok"}
+
+
+@router.post("/snapshots/clear")
+async def clear_snapshots():
+    return {"status": "ok", "removed": await asyncio.to_thread(failure_snapshots.clear)}
+
 
 @router.get("/stats")
 async def get_stats():
