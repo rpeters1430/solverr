@@ -1,6 +1,7 @@
 from typing import List, Dict, Any, Literal, Optional, Tuple, Union
 from pydantic import BaseModel, Field, field_validator, model_validator
 import time
+from urllib.parse import quote
 
 # Debug capture kinds a browser solve can record (app/solver/browser/debug_capture.py).
 CAPTURE_KINDS = ("console", "network", "redirects")
@@ -25,11 +26,23 @@ def _drop_empty_proxy(v):
     return v
 
 
+def _proxy_userinfo(username: Optional[str], password: Optional[str]) -> str:
+    """`user:pass@`, percent-encoded so a password with `@`, `:`, `/` or `#` can't break the URL.
+    A username alone (token-style providers) is kept; a password without a username is not."""
+    if not username:
+        return ""
+    userinfo = quote(username, safe="")
+    if password:
+        userinfo += f":{quote(password, safe='')}"
+    return f"{userinfo}@"
+
+
 def _with_proxy_credentials(url: str, username: Optional[str], password: Optional[str]) -> str:
-    if not (username and password) or "@" in url:
+    userinfo = _proxy_userinfo(username, password)
+    if not userinfo or "@" in url:
         return url
     scheme, rest = url.split("://", 1) if "://" in url else ("http", url)
-    return f"{scheme}://{username}:{password}@{rest}"
+    return f"{scheme}://{userinfo}{rest}"
 
 
 class CookieModel(BaseModel):
@@ -165,7 +178,7 @@ class V1Request(BaseModel):
             if server:
                 return _with_proxy_credentials(server, username, password)
             if fields.get("host") and fields.get("port"):
-                user_pass = f"{username}:{password}@" if username and password else ""
+                user_pass = _proxy_userinfo(username, password)
                 scheme = fields.get("scheme", "http")
                 return f"{scheme}://{user_pass}{fields['host']}:{fields['port']}"
             return None
@@ -205,6 +218,17 @@ class V1Response(BaseModel):
     solution: Optional[SolutionModel] = None
     sessions: Optional[List[str]] = None
     session: Optional[str] = None
+
+# Methods every tier can carry: anything else (PUT, DELETE...) used to go out as a GET.
+SCRAPE_METHODS = {"GET", "POST", "HEAD"}
+
+
+def _validate_method(v: str) -> str:
+    method = (v or "").strip().upper()
+    if method not in SCRAPE_METHODS:
+        raise ValueError(f"unsupported method '{v}'; allowed: {sorted(SCRAPE_METHODS)}")
+    return method
+
 
 # /scrape tier overrides; "fast_tls" and "browser" are aliases of tier1_tls and tier3_browser.
 SCRAPE_TIERS = {"auto", "tier1_tls", "fast_tls", "tier2_cache", "tier3_browser", "browser", "tier4_proxy"}
@@ -252,6 +276,11 @@ class ScrapeRequest(BaseModel):
     @classmethod
     def _coerce_proxy(cls, v):
         return _drop_empty_proxy(v)
+
+    @field_validator("method")
+    @classmethod
+    def _check_method(cls, v):
+        return _validate_method(v)
 
     @field_validator("tier")
     @classmethod
@@ -346,6 +375,11 @@ class BatchScrapeRequest(BaseModel):
     @classmethod
     def _coerce_proxy(cls, v):
         return _drop_empty_proxy(v)
+
+    @field_validator("method")
+    @classmethod
+    def _check_method(cls, v):
+        return _validate_method(v)
 
     @field_validator("tier")
     @classmethod

@@ -291,8 +291,12 @@ class TestHybridSolverEngine(unittest.IsolatedAsyncioTestCase):
     async def test_cancelling_owner_releases_coalesced_waiters(self):
         import asyncio
 
+        calls = {"n": 0}
+
         async def slow_browser_solve(*args, **kwargs):
-            await asyncio.sleep(5)
+            calls["n"] += 1
+            if calls["n"] == 1:
+                await asyncio.sleep(5)
             return _sol(200)
 
         with patch("app.solver.engine.fast_tls_engine.request", new=AsyncMock(return_value=(True, None))), \
@@ -307,13 +311,12 @@ class TestHybridSolverEngine(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await owner_task
 
-            # A coalesced waiter must be released (not hang forever) once
-            # the owner it's shielded onto is cancelled - previously the
-            # `finally` block popped the still-pending future without
-            # cancelling it, leaving joiners blocked indefinitely.
-            with self.assertRaises(asyncio.CancelledError):
-                await asyncio.wait_for(asyncio.shield(joiner_task), timeout=1)
-            joiner_task.cancel()
+            # A coalesced waiter must be released (not hang forever) once the owner it's shielded
+            # onto is cancelled, and the owner's cancellation (its client went away) is not the
+            # waiter's: it retries the solve itself instead of failing with CancelledError.
+            result = await asyncio.wait_for(asyncio.shield(joiner_task), timeout=1)
+            self.assertEqual(result.status, 200)
+            self.assertEqual(calls["n"], 2)
 
     async def test_cancelling_coalesced_waiter_does_not_cancel_owner(self):
         import asyncio
@@ -531,8 +534,8 @@ class TestPrivateRequestFallbackSafety(unittest.IsolatedAsyncioTestCase):
             V1Request(cmd="request.get", url="https://example.com", cookies=[cookie]),
             V1Request(cmd="request.get", url="https://example.com", headers={"Cookie": "SID=login"}),
         ):
-            with patch("app.solver.engine.fast_tls_engine.request", new=AsyncMock(return_value=(True, None))), \\
-                 patch("app.solver.engine.browser_pool.solve", new=AsyncMock(side_effect=RuntimeError("boom"))) as browser_mock, \\
+            with patch("app.solver.engine.fast_tls_engine.request", new=AsyncMock(return_value=(True, None))), \
+                 patch("app.solver.engine.browser_pool.solve", new=AsyncMock(side_effect=RuntimeError("boom"))) as browser_mock, \
                  patch.object(settings, "FALLBACK_PROXY_URL", "http://example.com:8080"):
                 with self.assertRaises(Exception):
                     await engine.process_request(req)

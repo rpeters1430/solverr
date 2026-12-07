@@ -11,7 +11,7 @@ from app.models.flaresolverr import CookieModel, SolutionModel
 from app.solver.browser import WIDGET_CHALLENGES, detect_challenge, is_challenge_title, is_challenge_wall
 from app.config import settings
 from app.logging_config import sanitize_proxy_url
-from app.security import check_target_url_async
+from app.security import SSRFBlockedError, check_target_url_async
 from app.egress_proxy import egress_proxy
 from app.solver.browser.challenges import active_challenge_markup
 from app.solver.meta_refresh import MAX_REFRESH_HOPS, meta_refresh_target
@@ -215,8 +215,13 @@ class FastTLSEngine:
         deadline: float,
         first_label: str = "Target",
         request_state: Optional[Dict[str, bool]] = None,
+        cookies: Optional[List[CookieModel]] = None,
     ):
-        """Follow HTTP redirects by hand so every hop gets the SSRF check, within one deadline."""
+        """Follow HTTP redirects by hand so every hop gets the SSRF check, within one deadline.
+
+        `cookie_dict` goes with the first hop; later hops get the caller's `cookies` that match their
+        own URL (curl_cffi only keeps the session jar's Set-Cookie cookies across requests, so without
+        this an http->https or /->/login hop would drop a replayed cf_clearance)."""
         current_url = url
         current_method = method
         current_post_data = post_data
@@ -232,7 +237,7 @@ class FastTLSEngine:
                 raise asyncio.TimeoutError("Fast TLS redirect chain exhausted its timeout")
             request_kwargs = {
                 "headers": req_headers,
-                "cookies": cookie_dict if redirect_count == 0 else None,
+                "cookies": (cookie_dict if redirect_count == 0 else self._select_cookies_for_url(cookies, current_url)) or None,
                 "proxies": proxies,
                 "timeout": remaining_timeout,
                 "allow_redirects": False,
@@ -323,7 +328,8 @@ class FastTLSEngine:
         try:
             session = AsyncSession(impersonate=impersonate_target) if own_session else await self._get_session(pool_key, impersonate_target)
             resp = await self._fetch_following_redirects(
-                session, url, method.upper(), post_data, req_headers, cookie_dict, proxies, deadline, request_state=request_state
+                session, url, method.upper(), post_data, req_headers, cookie_dict, proxies, deadline,
+                request_state=request_state, cookies=cookies,
             )
 
             # Opt-in: a short-delay <meta http-equiv="refresh"> is followed like any other redirect.
@@ -340,7 +346,9 @@ class FastTLSEngine:
                 request_state["redirected"] = True
                 logger.info(f"[FastTLS] Following meta refresh (hop {hop}/{MAX_REFRESH_HOPS}) -> {refresh[1]}")
                 resp = await self._fetch_following_redirects(
-                    session, refresh[1], "GET", None, req_headers, None, proxies, deadline, first_label="Redirect target"
+                    session, refresh[1], "GET", None, req_headers,
+                    self._select_cookies_for_url(cookies, refresh[1]) or None, proxies, deadline,
+                    first_label="Redirect target", cookies=cookies,
                 )
                 visited.add(str(resp.url))
 
@@ -462,6 +470,9 @@ class FastTLSEngine:
 
             return is_cf_challenge, solution
 
+        except SSRFBlockedError:
+            # A redirect into a blocked network is a verdict on the request, not a reason to retry it in a browser.
+            raise
         except Exception as e:
             if not own_session:
                 await self._evict_session(pool_key)

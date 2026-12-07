@@ -14,7 +14,8 @@ def get_request_id() -> str:
     return request_id_ctx.get()
 
 # Userinfo stops at whitespace so free text after a URL (exception messages) isn't swallowed.
-_CREDENTIALS_RE = re.compile(r'(://[^\s:/@]+:)[^\s@/]+(@)')
+# The username may be empty: redis://:password@host is the usual Redis URL form.
+_CREDENTIALS_RE = re.compile(r'(://[^\s:/@]*:)[^\s@/]+(@)')
 
 
 def sanitize_proxy_url(proxy_url: Optional[str]) -> Optional[str]:
