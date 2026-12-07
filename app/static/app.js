@@ -101,6 +101,7 @@ document.addEventListener('DOMContentLoaded', () => {
             fetchSessions();
         } else if (tabName === 'history') {
             fetchHistory();
+            fetchSnapshots();
         }
 
         closeMobileMenu();
@@ -276,6 +277,9 @@ document.addEventListener('DOMContentLoaded', () => {
                     td.textContent = value;
                     tr.appendChild(td);
                 }
+                if (row.snapshot_id) {
+                    tr.lastChild.append(' ', snapshotButton(row.snapshot_id));
+                }
                 body.appendChild(tr);
             }
             if (!rows.length) body.innerHTML = '<tr><td colspan="6">No matching requests.</td></tr>';
@@ -323,6 +327,92 @@ document.addEventListener('DOMContentLoaded', () => {
             console.error('History poll error:', e);
         }
     }
+    // Failure snapshots: the page an unsolved challenge left the browser on.
+    function snapshotButton(id) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-secondary snapshot-link';
+        button.textContent = 'View snapshot';
+        button.addEventListener('click', () => openSnapshot(id));
+        return button;
+    }
+
+    const snapshotDialog = document.getElementById('snapshot-dialog');
+    document.getElementById('snapshot-close').addEventListener('click', () => snapshotDialog.close());
+
+    async function openSnapshot(id) {
+        const res = await fetch(`/api/snapshots/${encodeURIComponent(id)}`);
+        if (!res.ok) {
+            window.alert('This snapshot is no longer available (only the newest are kept).');
+            return;
+        }
+        const snap = await res.json();
+        const meta = document.getElementById('snapshot-meta');
+        meta.replaceChildren();
+        const fields = [
+            ['Time', new Date(snap.timestamp * 1000).toLocaleString()],
+            ['URL', snap.url],
+            ['Ended on', snap.final_url],
+            ['Page title', snap.title || '—'],
+            ['HTTP status', snap.http_status ?? '—'],
+            ['Challenge', snap.challenge || '—'],
+            ['Reason', snap.reason],
+            ['Route', snap.attempt],
+        ];
+        for (const [label, value] of fields) {
+            const dt = document.createElement('dt');
+            dt.textContent = label;
+            const dd = document.createElement('dd');
+            dd.textContent = value;
+            meta.append(dt, dd);
+        }
+        const image = document.getElementById('snapshot-image');
+        image.hidden = !snap.has_screenshot;
+        document.getElementById('snapshot-no-image').hidden = snap.has_screenshot;
+        if (snap.has_screenshot) image.src = `/api/snapshots/${encodeURIComponent(id)}/screenshot`;
+        else image.removeAttribute('src');
+        const htmlLink = document.getElementById('snapshot-html-link');
+        htmlLink.href = `/api/snapshots/${encodeURIComponent(id)}/html`;
+        htmlLink.textContent = snap.html_truncated ? 'Open page HTML (plain text, truncated)' : 'Open page HTML (plain text)';
+        snapshotDialog.showModal();
+    }
+
+    async function fetchSnapshots() {
+        const body = document.getElementById('snapshot-rows');
+        try {
+            const res = await fetch('/api/snapshots?limit=50');
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = await res.json();
+            body.replaceChildren();
+            if (!data.enabled) {
+                body.innerHTML = '<tr><td colspan="5">Failure snapshots are off (FAILURE_SNAPSHOTS_ENABLED=false).</td></tr>';
+                return;
+            }
+            for (const snap of data.snapshots || []) {
+                const tr = document.createElement('tr');
+                for (const value of [new Date(snap.timestamp * 1000).toLocaleString(), snap.domain, snap.challenge || '—', snap.reason]) {
+                    const td = document.createElement('td');
+                    td.textContent = value;
+                    tr.appendChild(td);
+                }
+                const td = document.createElement('td');
+                td.appendChild(snapshotButton(snap.id));
+                tr.appendChild(td);
+                body.appendChild(tr);
+            }
+            if (!body.children.length) body.innerHTML = '<tr><td colspan="5">No failure snapshots.</td></tr>';
+        } catch (e) {
+            body.innerHTML = '<tr><td colspan="5">Unable to load failure snapshots.</td></tr>';
+        }
+    }
+
+    document.getElementById('snapshots-clear').addEventListener('click', async () => {
+        if (!window.confirm('Delete every failure snapshot?')) return;
+        await fetch('/api/snapshots/clear', { method: 'POST' });
+        fetchSnapshots();
+    });
+
+    document.getElementById('history-refresh').addEventListener('click', fetchSnapshots);
     document.getElementById('history-refresh').addEventListener('click', fetchHistory);
     document.getElementById('history-domain').addEventListener('change', fetchHistory);
     document.getElementById('history-outcome').addEventListener('change', fetchHistory);

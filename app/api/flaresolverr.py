@@ -5,7 +5,11 @@ import logging
 from typing import Dict, Any, Optional
 from urllib.parse import unquote
 from fastapi import APIRouter, HTTPException, Request as FastAPIRequest, Response
+from fastapi.responses import JSONResponse
 from app.models.flaresolverr import (
+    AsyncBatchScrapeRequest,
+    AsyncJobAccepted,
+    AsyncScrapeRequest,
     BatchScrapeItemResult,
     BatchScrapeRequest,
     BatchScrapeResponse,
@@ -21,6 +25,7 @@ from app.config import settings
 from app.logging_config import sanitize_proxy_url, get_request_id
 from app.security import check_target_url_async, SSRFBlockedError
 from app.solver.browser import ChallengeNotSolvedError
+from app.jobs import JobError, TooManyJobsError, job_manager
 
 try:
     from bs4 import BeautifulSoup
@@ -263,6 +268,10 @@ async def native_scrape_api(req: ScrapeRequest):
 @router.post("/scrape/batch", response_model=BatchScrapeResponse)
 async def batch_scrape_api(req: BatchScrapeRequest):
     """Scrape multiple URLs with bounded concurrency and per-item error isolation."""
+    return await _execute_batch(req)
+
+
+async def _execute_batch(req: BatchScrapeRequest) -> BatchScrapeResponse:
     start_ts = time.time()
     semaphore = asyncio.Semaphore(req.concurrency)
 
@@ -300,6 +309,71 @@ async def batch_scrape_api(req: BatchScrapeRequest):
         duration_ms=duration_ms,
         results=list(results),
     )
+
+
+async def _scrape_for_job(req: ScrapeRequest) -> ScrapeResponse:
+    """/scrape's error mapping, as JobErrors carrying the status code /scrape would have answered."""
+    try:
+        return await _execute_scrape(req)
+    except SSRFBlockedError as e:
+        raise JobError(f"SSRF validation failed: {e}", 400) from e
+    except RequestConfigError as e:
+        raise JobError(str(e), 400) from e
+    except ChallengeNotSolvedError as e:
+        raise JobError(f"Scrape failed: {e}", 500) from e
+    except TimeoutError as e:
+        raise JobError("Request maxTimeout exhausted", 504) from e
+
+
+def _job_accepted(job) -> JSONResponse:
+    body = AsyncJobAccepted(job_id=job.id, status=job.status, status_url=f"/jobs/{job.id}")
+    return JSONResponse(status_code=202, content=body.model_dump(), headers={"Location": body.status_url})
+
+
+async def _submit_job(kind: str, url: Optional[str], run, webhook_url: Optional[str]) -> JSONResponse:
+    try:
+        job = await job_manager.submit(kind, url, run, webhook_url=webhook_url)
+    except SSRFBlockedError as e:
+        raise HTTPException(status_code=400, detail=f"webhook_url rejected: {e}")
+    except TooManyJobsError as e:
+        raise HTTPException(status_code=429, detail=str(e))
+    return _job_accepted(job)
+
+
+@router.post("/scrape/async", status_code=202, response_model=AsyncJobAccepted)
+async def async_scrape_api(req: AsyncScrapeRequest):
+    """Run a /scrape request in the background; poll GET /jobs/{job_id} or wait for webhook_url."""
+    return await _submit_job("scrape", req.url, lambda: _scrape_for_job(req), req.webhook_url)
+
+
+@router.post("/scrape/batch/async", status_code=202, response_model=AsyncJobAccepted)
+async def async_batch_scrape_api(req: AsyncBatchScrapeRequest):
+    """Run a /scrape/batch request in the background; poll GET /jobs/{job_id} or wait for webhook_url."""
+    return await _submit_job("batch", None, lambda: _execute_batch(req), req.webhook_url)
+
+
+@router.get("/jobs")
+async def list_jobs(limit: int = 50):
+    """This process's recent jobs, without their results."""
+    return {"jobs": job_manager.list(max(1, min(limit, 500)))}
+
+
+@router.get("/jobs/{job_id}")
+async def get_job(job_id: str):
+    job = await asyncio.to_thread(job_manager.get, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found (unknown, or expired after ASYNC_JOB_TTL_SECONDS)")
+    return job
+
+
+@router.delete("/jobs/{job_id}")
+async def cancel_job(job_id: str):
+    status = await job_manager.cancel(job_id)
+    if status is None:
+        if await asyncio.to_thread(job_manager.get, job_id):
+            raise HTTPException(status_code=409, detail="Job is not running in this replica; it can only be cancelled where it runs")
+        raise HTTPException(status_code=404, detail="Job not found")
+    return {"job_id": job_id, "status": status}
 
 
 def _extract_proxy_target_url(raw_query: str, fallback_url: Optional[str]) -> str:

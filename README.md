@@ -25,6 +25,8 @@
 - **🤖 MCP Server for AI Agents (`/mcp`)**: First-class [Model Context Protocol](https://modelcontextprotocol.io) tools (`solverr_scrape`, `solverr_screenshot`, `solverr_inspect`, `solverr_get_cookies`, `solverr_get_stats`) so an agent can drive Solverr directly, gated by the same `X-Api-Key` as the rest of the API. On by default; disable with `ENABLE_MCP=false`.
 - **📊 Native Prometheus Metrics (`GET /metrics`)**: Standard Prometheus exposition format for 1-click scraping in Grafana, Prometheus, or VictoriaMetrics.
 - **🗂️ Persistent Request History**: A bounded SQLite history at `GET /api/history` records domains, tier, result, duration, and sanitized failure type across restarts. The dashboard shows recent requests and a short activity trend.
+- **📸 Failure Snapshots**: When a challenge isn't solved, Solverr keeps a screenshot, the page HTML and the challenge type, viewable from the dashboard's history table (`GET /api/snapshots`). Requests carrying a session, cookies or an `Authorization` header are never snapshotted.
+- **⏳ Async Job API**: `POST /scrape/async` and `POST /scrape/batch/async` return a job id at once; poll `GET /jobs/{id}` or have the finished job POSTed to a `webhook_url`.
 - **🧠 Dual-Mode Caching**: Zero-dependency local JSON file persistence by default, with automatic **Redis** cluster backend support via `REDIS_URL`.
 - **📊 Real-time Web Control Center**: Live interactive challenge test bench with HTML viewer, screenshot preview, live SSE event feed, cookie explorer, and hardware monitors.
 
@@ -456,6 +458,21 @@ On by default; set `ENABLE_MCP=false` to disable.
 
 **Security note:** if `API_KEY` is set, that shared secret gates `/mcp` (like every other endpoint) and no further configuration is needed. If `API_KEY` is **not** set, `/mcp` still enforces a Host/Origin allowlist restricted to `localhost`/`127.0.0.1` by default - this stops a malicious webpage from reaching an unauthenticated MCP server via DNS rebinding. To use MCP from a real (non-localhost) client without an `API_KEY`, set `MCP_ALLOWED_HOSTS` (comma-separated `host:port` or `host:*`, e.g. `my-nas.local:8191`) and `MCP_ALLOWED_ORIGINS` (full origins, e.g. `http://my-nas.local:8191`) - though setting `API_KEY` instead is the safer option.
 
+### 7. Async Jobs (`POST /scrape/async`, `GET /jobs/{id}`)
+`POST /scrape/async` takes the same body as `POST /scrape` (and `POST /scrape/batch/async` the same as `POST /scrape/batch`), plus an optional `webhook_url`. It answers `202 Accepted` right away with a job id and a `Location` header:
+```bash
+curl -X POST http://localhost:8191/scrape/async -H 'Content-Type: application/json' \
+  -d '{"url": "https://nowsecure.nl", "webhook_url": "https://hooks.example.com/solverr"}'
+# {"job_id": "3f2c...", "status": "queued", "status_url": "/jobs/3f2c..."}
+curl http://localhost:8191/jobs/3f2c...
+```
+A job is `queued`, `running`, `succeeded`, `failed` or `cancelled`. A finished job carries the same `result` `/scrape` would have returned, or an `error` with the HTTP `status_code` `/scrape` would have used. `GET /jobs` lists jobs, `DELETE /jobs/{id}` cancels one. Finished jobs are kept for `ASYNC_JOB_TTL_SECONDS`; with `REDIS_URL` set, any replica can answer a poll, but only the replica running a job can cancel it (others answer 409). More than `MAX_ASYNC_JOBS` active jobs gets a 429.
+
+The webhook receives the finished job as JSON. It goes through the same SSRF policy as targets, checked at submission and again at delivery, and redirects are not followed; HTTPS webhooks must use port 443. With `ASYNC_JOB_WEBHOOK_SECRET` set, each delivery carries `X-Solverr-Signature: sha256=<HMAC-SHA256 of the body>`.
+
+### 8. Failure Snapshots (`GET /api/snapshots`)
+When the browser tier gives up on a challenge, Solverr saves a JPEG screenshot, the page HTML (capped at `FAILURE_SNAPSHOT_MAX_HTML_KB`), the challenge type and the reason, and links the snapshot from that request's history entry. The newest `FAILURE_SNAPSHOT_MAX` are kept under `FAILURE_SNAPSHOT_DIR`. Requests that carry a session, cookies or an `Authorization`/`Cookie` header are never snapshotted, and stored URLs lose their credentials, query string and fragment. Endpoints: `GET /api/snapshots`, `GET /api/snapshots/{id}`, `/html`, `/screenshot`, `DELETE /api/snapshots/{id}`, `POST /api/snapshots/clear`. Disable with `FAILURE_SNAPSHOTS_ENABLED=false`.
+
 ---
 
 ## 📊 Environment Configuration
@@ -484,6 +501,14 @@ On by default; set `ENABLE_MCP=false` to disable.
 | `COOKIE_CACHE_TTL` | `7200` | Clearance cookie cache TTL in seconds |
 | `HISTORY_DB_PATH` | `data/request_history.sqlite` | SQLite request history path (persist `/app/data` in Docker) |
 | `HISTORY_MAX_RECORDS` | `5000` | Maximum retained request records; oldest are removed |
+| `FAILURE_SNAPSHOTS_ENABLED` | `true` | Save a screenshot and the HTML of pages whose challenge wasn't solved |
+| `FAILURE_SNAPSHOT_DIR` | `data/failure_snapshots` | Where failure snapshots are stored (persist `/app/data` in Docker) |
+| `FAILURE_SNAPSHOT_MAX` | `50` | Failure snapshots kept; the oldest are removed |
+| `FAILURE_SNAPSHOT_MAX_HTML_KB` | `1024` | Cap on the HTML kept per snapshot |
+| `ASYNC_JOB_TTL_SECONDS` | `3600` | How long a finished async job stays pollable |
+| `MAX_ASYNC_JOBS` | `100` | Active async jobs allowed at once; more get a 429 |
+| `ASYNC_JOB_WEBHOOK_TIMEOUT_SECONDS` | `10` | Timeout for one webhook delivery |
+| `ASYNC_JOB_WEBHOOK_SECRET` | `None` | Sign webhook bodies with HMAC-SHA256 in `X-Solverr-Signature` |
 | `MAX_SCREENSHOT_HEIGHT_PX` | `8000` | Maximum height of a full-page or selected-element screenshot |
 | `MAX_CACHE_DOMAINS` | `1000` | Local (non-Redis) cookie cache: max distinct domains before the oldest is evicted |
 | `MAX_COOKIES_PER_DOMAIN` | `100` | Local (non-Redis) cookie cache: max cookies per domain before the oldest are evicted |

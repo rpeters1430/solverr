@@ -1296,3 +1296,16 @@ input[type="url"]:focus, input[type="text"]:focus, select:focus, textarea:focus 
 .release-notes-content a { color: var(--accent-cyan, #22d3ee); text-decoration: underline; }
 .release-notes-content pre, .release-notes-content code { overflow-wrap: anywhere; }
 .release-notes-revision { margin-top: 1.2rem; overflow-wrap: anywhere; }
+
+/* Failure snapshots */
+.snapshots-header { display: flex; align-items: center; justify-content: space-between; margin-top: 24px; }
+.snapshots-header h4 { margin: 0; }
+.snapshot-dialog { width: min(56rem, calc(100vw - 2rem)); }
+.snapshot-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.snapshot-dialog-header h3 { margin: 0; }
+.snapshot-meta { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0 0 16px; font-size: 13px; }
+.snapshot-meta dt { color: var(--text-muted); font-weight: 600; }
+.snapshot-meta dd { margin: 0; overflow-wrap: anywhere; }
+.snapshot-image { display: block; max-width: 100%; border: 1px solid var(--border-color-light); border-radius: var(--radius-sm); }
+.snapshot-link { padding: 2px 8px; font-size: 12px; }
+.snapshot-dialog a { color: var(--accent-cyan); }

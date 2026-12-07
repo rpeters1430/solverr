@@ -304,6 +304,15 @@
                             <tbody id="history-rows"><tr><td colspan="6">No requests recorded yet.</td></tr></tbody>
                         </table></div>
                         <p id="history-error" class="history-error" role="status" hidden></p>
+                        <div class="snapshots-header">
+                            <h4>Failure snapshots</h4>
+                            <button class="btn btn-secondary" id="snapshots-clear" type="button">Clear all</button>
+                        </div>
+                        <p class="history-note">The page, screenshot and verdict from the latest challenges the browser could not solve. Requests carrying a session, cookies or credentials are never captured.</p>
+                        <div class="history-table-wrap"><table class="history-table">
+                            <thead><tr><th>Time</th><th>Domain</th><th>Challenge</th><th>Reason</th><th></th></tr></thead>
+                            <tbody id="snapshot-rows"><tr><td colspan="5">No failure snapshots.</td></tr></tbody>
+                        </table></div>
                     </div>
                 </div>
             </section>
@@ -523,6 +532,17 @@
             <span>Setup</span>
         </button>
     </nav>
+
+    <dialog id="snapshot-dialog" class="release-notes-dialog snapshot-dialog" aria-labelledby="snapshot-title">
+        <div class="snapshot-dialog-header">
+            <h3 id="snapshot-title">Failure snapshot</h3>
+            <button class="btn btn-secondary" id="snapshot-close" type="button">Close</button>
+        </div>
+        <dl id="snapshot-meta" class="snapshot-meta"></dl>
+        <img id="snapshot-image" class="snapshot-image" alt="Screenshot of the unsolved challenge page" hidden>
+        <p id="snapshot-no-image" class="history-note" hidden>No screenshot was captured.</p>
+        <p><a id="snapshot-html-link" target="_blank" rel="noopener noreferrer">Open page HTML (plain text)</a></p>
+    </dialog>
 
     <dialog id="release-notes-dialog" class="release-notes-dialog" aria-labelledby="release-notes-title">
         <header class="release-notes-header">

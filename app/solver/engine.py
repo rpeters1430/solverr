@@ -17,6 +17,7 @@ from app.solver.captcha_solver import captcha_solver
 from app.config import settings
 from app.events import event_broadcaster
 from app.history import request_history
+from app.failure_snapshots import snapshots_allowed
 from app.security import check_target_url_async
 from app.logging_config import sanitize_proxy_url
 from app.solver.proxy_pool import fallback_proxy_pool
@@ -204,6 +205,7 @@ class HybridSolverEngine:
                 budget.elapsed_ms, solution.status if solution else None,
                 solution.challengeType if solution else None,
                 type(failure).__name__ if failure else None,
+                snapshot_id=getattr(failure, "snapshot_id", None),
             )
         except Exception:
             logger.warning("Request history could not be persisted", exc_info=True)
@@ -324,7 +326,16 @@ class HybridSolverEngine:
             if self._inflight.get(inflight_key) is future:
                 self._inflight.pop(inflight_key, None)
 
-    async def _do_process_request(
+    async def _do_process_request(self, req: V1Request, *args, **kwargs) -> SolutionModel:
+        # A request carrying the caller's credentials may be looking at a signed-in page, so its
+        # failures are never snapshotted (app/failure_snapshots.py).
+        private_request = bool(req.session or req.cookies or any(
+            str(k).lower() in {"authorization", "cookie"} for k in (req.headers or {})
+        ))
+        with snapshots_allowed(not private_request):
+            return await self._solve_tiers(req, *args, **kwargs)
+
+    async def _solve_tiers(
         self,
         req: V1Request,
         budget: RequestBudget,

@@ -426,6 +426,22 @@ class BatchScrapeRequest(BaseModel):
         )
 
 
+class AsyncScrapeRequest(ScrapeRequest):
+    """POST /scrape/async: a ScrapeRequest run in the background (app/jobs.py)."""
+    webhook_url: Optional[str] = None
+
+
+class AsyncBatchScrapeRequest(BatchScrapeRequest):
+    """POST /scrape/batch/async: a BatchScrapeRequest run in the background (app/jobs.py)."""
+    webhook_url: Optional[str] = None
+
+
+class AsyncJobAccepted(BaseModel):
+    job_id: str
+    status: str
+    status_url: str
+
+
 class BatchScrapeItemResult(BaseModel):
     url: str
     status: Literal["ok", "error"]
