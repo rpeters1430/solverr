@@ -1,4 +1,4 @@
-fastapi==0.166.0
+fastapi==0.168.0
 uvicorn[standard]==0.56.0
 curl_cffi==0.17.1
 # Keep Playwright on the range supported by currently released Camoufox builds.
