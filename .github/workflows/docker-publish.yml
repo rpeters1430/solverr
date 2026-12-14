@@ -35,7 +35,8 @@ jobs:
       - name: Set up Python 3.14
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: "3.15.3"
+          # Matches the Docker image; camoucore (Camoucat's driver) requires Python <3.15.
+          python-version: "3.14.8"
           cache: "pip"
 
       - name: Install dependencies

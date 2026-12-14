@@ -9,7 +9,8 @@ from app.egress_proxy import egress_proxy
 from app.solver.browser.models import _PooledCamoufox
 
 try:
-    from camoufox.async_api import AsyncCamoufox
+    # Camoufox is now Camoucat upstream; the app keeps its Camoufox names for config compatibility.
+    from camoucat.async_api import AsyncCamoucat as AsyncCamoufox
     CAMOUFOX_AVAILABLE = True
 except ImportError:
     CAMOUFOX_AVAILABLE = False

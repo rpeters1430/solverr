@@ -57,7 +57,7 @@ from app.solver.browser.interactions import (
 from app.solver.browser.clearance import BLOCK_PAGE_COOKIES, has_earned_sensor_cookie, host_of, sensor_snapshot
 
 if CAMOUFOX_AVAILABLE:
-    from camoufox.async_api import AsyncCamoufox
+    from camoucat.async_api import AsyncCamoucat as AsyncCamoufox
 
 logger = logging.getLogger("solverr.browser")
 

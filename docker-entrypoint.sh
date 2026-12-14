@@ -24,9 +24,9 @@ if [ -n "${PUID:-}" ] || [ -n "${PGID:-}" ]; then
   esac
 
   # Chowning the browser tree would make overlayfs copy it into the writable layer on every start.
-  mkdir -p /app/data /app/home /app/.cache/camoufox/tmp /app/.cache/camoufox/fontconfig
+  mkdir -p /app/data /app/home /app/.cache/camoucat/tmp /app/.cache/camoucat/fontconfig
   chown -R "${PUID}:${PGID}" /app/data /app/home \
-    /app/.cache/camoufox/tmp /app/.cache/camoufox/fontconfig
+    /app/.cache/camoucat/tmp /app/.cache/camoucat/fontconfig
 
   # gosu takes $HOME from /etc/passwd; an unknown UID gets a read-only HOME=/ and breaks Camoufox.
   if ! getent passwd "${PUID}" >/dev/null 2>&1; then

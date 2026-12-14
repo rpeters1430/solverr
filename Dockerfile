@@ -14,14 +14,17 @@ ENV PYTHONUNBUFFERED=1 \
     LOG_LEVEL=INFO \
     MAX_BROWSER_WORKERS=auto \
     XDG_CACHE_HOME=/app/.cache
+# camoucore reports per-anti-bot-provider pass/challenge/block counts and the proxy
+# provider's domain to api.camoufox.com unless this is off. Set to 1 to opt in.
+ENV CAMOUCAT_TELEMETRY=0
 
-# Stage 1: Python dependencies and the Camoufox browser.
+# Stage 1: Python dependencies and the Camoucat (formerly Camoufox) browser.
 FROM base AS deps
 WORKDIR /app
 
-# Python 3.14 avoids Python 3.15's stricter Base85 decoding, which Camoufox 0.5.9b3 still triggers during browser startup.
+# Python 3.14: camoucore requires <3.15 (and 3.15's stricter Base85 decoding broke older Camoufox).
 # New Python releases can require source builds before dependency wheels are available.
-# Camoufox also requires PyYAML's CLoader, which needs the LibYAML headers.
+# Camoucat also requires PyYAML's CLoader, which needs the LibYAML headers.
 # Keep the compiler toolchain and headers in this stage only, not in the runtime image.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
@@ -40,28 +43,19 @@ COPY requirements.txt .
 RUN --mount=type=cache,target=/app/.cache/uv \
     uv pip install --python /opt/venv/bin/python -r requirements.txt
 
-# Pinned to the last release before upstream renamed Camoufox to Camoucat. 0.5.10b4+ are
-# thin wrappers around the `camoucat` package, which installs the browser under
-# ~/.cache/camoucat instead of ~/.cache/camoufox and breaks every path below (font pruning,
-# strip, runtime COPY, entrypoint chown). Moving to Camoucat is a deliberate migration, not
-# something a routine rebuild should pick up. Override with --build-arg to test a release.
-ARG CAMOUFOX_VERSION=0.5.10b3
-RUN --mount=type=cache,target=/app/.cache/uv \
-    uv pip install --python /opt/venv/bin/python --prerelease allow --reinstall-package camoufox "camoufox==${CAMOUFOX_VERSION}"
-
 # Every launch pins os="linux", so the macOS/Windows font sets (~890MB) are never used.
 # Follow the browser paired with the installed Python package. Reset any explicit
-# selection BEFORE fetching so a Camoufox update cannot install one browser and
+# selection BEFORE fetching so a Camoucat update cannot install one browser and
 # subsequently select a different, missing version. CLI failures can exit zero;
 # checking the actual executable below makes an incomplete download fail the build.
-RUN python -m camoufox set --release \
-    && python -m camoufox fetch \
-    && python -m camoufox version
+RUN python -m camoucat set --release \
+    && python -m camoucat fetch \
+    && python -m camoucat version
 RUN python <<'EOF'
 from pathlib import Path
-from camoufox.pkgman import launch_path
+from camoucat.pkgman import launch_path
 browser = Path(launch_path())
-assert browser.is_file(), f"paired Camoufox executable not installed: {browser}"
+assert browser.is_file(), f"paired Camoucat executable not installed: {browser}"
 print(f"Verified paired browser: {browser}")
 EOF
 # Newer bundles store each font once under an OS-set group (L, LM, LMW, ..., per
@@ -69,8 +63,8 @@ EOF
 # an unrecognised layout so a future change can't silently ship the other OSes' fonts again.
 RUN python <<'EOF'
 import json, pathlib, shutil
-dirs = list(pathlib.Path("/app/.cache/camoufox/browsers").glob("*/*/fonts"))
-assert dirs, "no Camoufox fonts directory found"
+dirs = list(pathlib.Path("/app/.cache/camoucat/browsers").glob("*/*/fonts"))
+assert dirs, "no Camoucat fonts directory found"
 for fonts in dirs:
     groups = fonts / "groups.json"
     if groups.exists():
@@ -79,7 +73,7 @@ for fonts in dirs:
     elif (fonts / "linux").is_dir():
         drop = {"macos", "windows"}
     else:
-        raise SystemExit(f"unrecognised Camoufox font layout in {fonts}")
+        raise SystemExit(f"unrecognised Camoucat font layout in {fonts}")
     for name in sorted(drop):
         if (fonts / name).is_dir():
             shutil.rmtree(fonts / name)
@@ -89,7 +83,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update \
     && apt-get install -y --no-install-recommends binutils \
-    && find /app/.cache/camoufox -type f \( -name 'camoufox' -o -name 'camoufox-bin' -o -name '*.so*' \) \
+    && find /app/.cache/camoucat -type f \( -name 'camoucat' -o -name 'camoucat-bin' -o -name '*.so*' \) \
          -exec strip --strip-unneeded {} + 2>/dev/null || true
 
 # Stage 2: runtime image.
@@ -126,20 +120,19 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
-# fpgen's model lives in the root-owned venv and is refetched once its mtime is five weeks
-# old, which a PUID/PGID user can't do. Re-stamp it as root; a no-op when COPY kept mtimes.
-# Camoufox 0.5.10+ draws fingerprints in its camoucore driver and has no fpgen_model module,
-# so the step is skipped there.
-RUN python -c "import importlib, importlib.util; importlib.util.find_spec('camoufox.fpgen_model') and importlib.import_module('camoufox.fpgen_model').ensure_fpgen_model()"
+# camoucore pins fpgen's fingerprint model (dated 2038 so fpgen's five-week refresh never
+# fires); `camoucat fetch` installs it into the root-owned venv. A PUID/PGID user can't write
+# there, so verify as root that it survived the COPY rather than failing on the first launch.
+RUN python -c "from camoucore.fpgen_model import ensure_fpgen_model, is_pinned; ensure_fpgen_model(); assert is_pinned(), 'fpgen model not pinned'"
 
-COPY --from=deps /app/.cache/camoufox /app/.cache/camoufox
+COPY --from=deps /app/.cache/camoucat /app/.cache/camoucat
 
 COPY app ./app
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN mkdir -p data /app/home /app/.cache/camoufox/tmp /app/.cache/camoufox/fontconfig \
-    && chmod 1777 /app/.cache/camoufox/tmp /app/.cache/camoufox/fontconfig \
+RUN mkdir -p data /app/home /app/.cache/camoucat/tmp /app/.cache/camoucat/fontconfig \
+    && chmod 1777 /app/.cache/camoucat/tmp /app/.cache/camoucat/fontconfig \
     && chmod +x /usr/local/bin/docker-entrypoint.sh \
-    && chmod -R a+rX /app/.cache/camoufox \
+    && chmod -R a+rX /app/.cache/camoucat \
     && rm -rf /usr/local/lib/python*/site-packages/setuptools* \
               /usr/local/lib/python*/site-packages/pip* \
               /opt/venv/lib/python*/site-packages/setuptools* \

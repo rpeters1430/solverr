@@ -35,7 +35,7 @@
       "enabled": false
     },
     {
-      "description": "Keep Playwright compatible with Camoufox 0.5.6",
+      "description": "Keep Playwright on the range camoucore supports (playwright<1.63)",
       "matchManagers": [
         "pip_requirements"
       ],
@@ -45,17 +45,18 @@
       "allowedVersions": "<1.63"
     },
     {
-      "description": "Camoufox 0.5.10b4+ is a wrapper around the renamed camoucat package (new cache paths); migrate deliberately",
+      "description": "Each camoucat release pins its paired browser; group it with camoucore so the Docker smoke tests validate both together",
       "matchManagers": [
         "pip_requirements"
       ],
       "matchPackageNames": [
-        "camoufox"
+        "camoucat",
+        "camoucore"
       ],
-      "allowedVersions": "<0.5.10b4"
+      "groupName": "camoucat browser"
     },
     {
-      "description": "Keep Python on 3.14 to prevent Camoufox Base85 decoding error during browser startup",
+      "description": "Keep Python on 3.14: camoucore (Camoucat's driver) requires Python <3.15",
       "matchPackageNames": [
         "python",
         "docker.io/library/python"

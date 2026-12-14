@@ -3,9 +3,10 @@ uvicorn[standard]==0.56.0
 curl_cffi==0.17.1
 # Keep Playwright on the range supported by currently released Camoufox builds.
 playwright==1.62.0
-# 0.5.10b4+ are wrappers around the renamed `camoucat` package (new cache paths); the Docker
-# image pins its exact version via the Dockerfile's CAMOUFOX_VERSION build arg.
-camoufox>=0.5.8,<0.5.10b4
+# Camoufox was renamed Camoucat upstream; `camoufox` on PyPI is now only a wrapper for it.
+# Each camoucat release pins its paired browser (0.5.11 -> v159.0-beta.47), so this line
+# decides which browser the Docker image ships. camoucore needs Python <3.15.
+camoucat==0.5.11
 pydantic==2.14.4
 psutil==7.2.2
 httpx==0.29.0

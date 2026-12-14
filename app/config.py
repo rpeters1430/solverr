@@ -4,6 +4,11 @@ import math
 from typing import List, Optional, Tuple
 import psutil
 
+# Camoucat (formerly Camoufox) reports anti-bot pass/challenge/block counts and the proxy
+# provider's domain to api.camoufox.com by default. Off unless the operator opts in with
+# CAMOUCAT_TELEMETRY=1; set before any browser launch reads it.
+os.environ.setdefault("CAMOUCAT_TELEMETRY", "0")
+
 
 def _cgroup_memory_limit_bytes() -> Optional[int]:
     """Container memory limit (cgroup v2, then v1), or None if unlimited.
