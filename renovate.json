@@ -1,3 +1,4 @@
+
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
@@ -24,45 +25,6 @@
   ],
   "prConcurrentLimit": 0,
   "packageRules": [
-    {
-      "description": "Do not update Solverr's own published image digest in this repository",
-      "matchDatasources": [
-        "docker"
-      ],
-      "matchPackageNames": [
-        "ghcr.io/rpeters1430/solverr"
-      ],
-      "enabled": false
-    },
-    {
-      "description": "Keep Playwright on the range camoucore supports (playwright<1.63)",
-      "matchManagers": [
-        "pip_requirements"
-      ],
-      "matchPackageNames": [
-        "playwright"
-      ],
-      "allowedVersions": "<1.63"
-    },
-    {
-      "description": "Each camoucat release pins its paired browser; group it with camoucore so the Docker smoke tests validate both together",
-      "matchManagers": [
-        "pip_requirements"
-      ],
-      "matchPackageNames": [
-        "camoucat",
-        "camoucore"
-      ],
-      "groupName": "camoucat browser"
-    },
-    {
-      "description": "Keep Python on 3.14: camoucore (Camoucat's driver) requires Python <3.15",
-      "matchPackageNames": [
-        "python",
-        "docker.io/library/python"
-      ],
-      "allowedVersions": "<3.15"
-    },
     {
       "description": "Create updates immediately and consolidate updates requiring manual review",
       "matchPackageNames": [
@@ -121,6 +83,52 @@
       "groupSingleUpdates": true,
       "automerge": true,
       "automergeType": "pr"
+    },
+    {
+      "description": "Do not update Solverr's own published image digest in this repository",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "ghcr.io/rpeters1430/solverr"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Keep Playwright on the range camoucore supports (playwright<1.63)",
+      "matchManagers": [
+        "pip_requirements"
+      ],
+      "matchPackageNames": [
+        "playwright"
+      ],
+      "allowedVersions": "<1.63"
+    },
+    {
+      "description": "Group Camoucat and Camoucore for Docker smoke testing and manual review",
+      "matchManagers": [
+        "pip_requirements"
+      ],
+      "matchPackageNames": [
+        "camoucat",
+        "camoucore"
+      ],
+      "groupName": "Camoucat browser",
+      "groupSlug": "camoucat-browser",
+      "groupSingleUpdates": true,
+      "automerge": false
+    },
+    {
+      "description": "Restrict Python to 3.14 until Camoucat and Camoucore support newer Python releases",
+      "matchDatasources": [
+        "docker"
+      ],
+      "matchPackageNames": [
+        "python",
+        "library/python",
+        "docker.io/library/python"
+      ],
+      "allowedVersions": "/^3\\.14\\.\\d+-slim-trixie$/"
     }
   ],
   "minimumReleaseAge": "0 days",
