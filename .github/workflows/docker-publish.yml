@@ -113,10 +113,13 @@ jobs:
           if [ -n "$TAG_NAME" ]; then
             VERSION="${TAG_NAME#v}"
             NOTES="$RELEASE_CHANGELOG"
-          elif [ -n "$EVENT_BEFORE" ] && [ "$EVENT_BEFORE" != "0000000000000000000000000000000000000000" ]; then
+          # A force-push (Renovate rebases its branches) leaves `before` pointing at a commit
+          # that is no longer in history; fall through instead of failing on an invalid range.
+          elif [ -n "$EVENT_BEFORE" ] && [ "$EVENT_BEFORE" != "0000000000000000000000000000000000000000" ] \
+               && git merge-base --is-ancestor "$EVENT_BEFORE" "$GITHUB_SHA" 2>/dev/null; then
             VERSION="build-${GITHUB_SHA::12}"
             NOTES=$(git log --format='- %s (%h)' "$EVENT_BEFORE..$GITHUB_SHA")
-          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "push" ]; then
             VERSION="build-${GITHUB_SHA::12}"
             NOTES=$(git log -1 --format='- %s (%h)' "$GITHUB_SHA")
           else
@@ -135,45 +138,6 @@ jobs:
                   'notes': os.environ['RELEASE_NOTES'],
               }, output, ensure_ascii=False, indent=2)
               output.write('\n')
-          PY
-
-      - name: Set up Python for Camoufox resolution
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
-        with:
-          python-version: "3.15.3"
-
-      - name: Resolve latest Camoufox release
-        id: camoufox
-        run: |
-          python -m pip install --quiet packaging
-          python - <<'PY' >> "$GITHUB_OUTPUT"
-          import json
-          import sys
-          import urllib.request
-          from packaging.version import InvalidVersion, Version
-
-          request = urllib.request.Request(
-              "https://pypi.org/pypi/camoufox/json",
-              headers={"User-Agent": "solverr-camoufox-resolver"},
-          )
-          with urllib.request.urlopen(request, timeout=30) as response:
-              releases = json.load(response)["releases"]
-
-          candidates = []
-          for raw_version, files in releases.items():
-              try:
-                  version = Version(raw_version)
-              except InvalidVersion:
-                  continue
-              if files and not all(file.get("yanked", False) for file in files):
-                  candidates.append(version)
-
-          if not candidates:
-              raise SystemExit("PyPI did not report an installable Camoufox release")
-
-          version = str(max(candidates))
-          print(f"version={version}")
-          print(f"Resolved latest Camoufox release: {version}", file=sys.stderr)
           PY
 
       - name: Set up Docker Buildx
@@ -208,8 +172,6 @@ jobs:
         with: &candidate-build
           context: .
           file: ./Dockerfile
-          build-args: |
-            CAMOUFOX_VERSION=${{ steps.camoufox.outputs.version }}
           platforms: linux/amd64
           push: ${{ env.PUBLISH == 'true' }}
           load: ${{ env.PUBLISH != 'true' }}

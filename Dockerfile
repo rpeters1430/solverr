@@ -40,16 +40,14 @@ COPY requirements.txt .
 RUN --mount=type=cache,target=/app/.cache/uv \
     uv pip install --python /opt/venv/bin/python -r requirements.txt
 
-# CI resolves one exact version per run and passes it in as a build arg so both
-# candidate-build attempts use the same release. Plain local builds also resolve
-# the newest PyPI prerelease instead of silently keeping the requirements pin.
-ARG CAMOUFOX_VERSION
+# Pinned to the last release before upstream renamed Camoufox to Camoucat. 0.5.10b4+ are
+# thin wrappers around the `camoucat` package, which installs the browser under
+# ~/.cache/camoucat instead of ~/.cache/camoufox and breaks every path below (font pruning,
+# strip, runtime COPY, entrypoint chown). Moving to Camoucat is a deliberate migration, not
+# something a routine rebuild should pick up. Override with --build-arg to test a release.
+ARG CAMOUFOX_VERSION=0.5.10b3
 RUN --mount=type=cache,target=/app/.cache/uv \
-    if [ -n "$CAMOUFOX_VERSION" ]; then \
-      uv pip install --python /opt/venv/bin/python --prerelease allow --reinstall-package camoufox "camoufox==${CAMOUFOX_VERSION}"; \
-    else \
-      uv pip install --python /opt/venv/bin/python --prerelease allow --reinstall-package camoufox camoufox; \
-    fi
+    uv pip install --python /opt/venv/bin/python --prerelease allow --reinstall-package camoufox "camoufox==${CAMOUFOX_VERSION}"
 
 # Every launch pins os="linux", so the macOS/Windows font sets (~890MB) are never used.
 # Follow the browser paired with the installed Python package. Reset any explicit
@@ -131,7 +129,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # fpgen's model lives in the root-owned venv and is refetched once its mtime is five weeks
 # old, which a PUID/PGID user can't do. Re-stamp it as root; a no-op when COPY kept mtimes.
 # Camoufox 0.5.10+ draws fingerprints in its camoucore driver and has no fpgen_model module,
-# so the step is skipped there (the build resolves the newest release, prereleases included).
+# so the step is skipped there.
 RUN python -c "import importlib, importlib.util; importlib.util.find_spec('camoufox.fpgen_model') and importlib.import_module('camoufox.fpgen_model').ensure_fpgen_model()"
 
 COPY --from=deps /app/.cache/camoufox /app/.cache/camoufox
