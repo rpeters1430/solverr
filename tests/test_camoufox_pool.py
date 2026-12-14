@@ -441,6 +441,21 @@ class TestEphemeralCamoufoxGeoip(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(FakeAsyncCamoufoxCtx.captured_kwargs[-1]["geoip"])
 
 
+class TestPooledCamoufoxGeoip(unittest.IsolatedAsyncioTestCase):
+    """Pooled instances serve no-proxy requests through the 127.0.0.1 egress proxy.
+    Camoucat auto-enables geoip for any proxy not named "localhost" once the geoip
+    extra is installed, so the pool must turn it off explicitly."""
+
+    async def test_pooled_launch_disables_geoip(self):
+        FakeAsyncCamoufoxCtx.captured_kwargs = []
+        with patch("app.solver.browser.pool.AsyncCamoufox", FakeAsyncCamoufoxCtx, create=True):
+            inst = await CamoufoxPool(1)._launch_instance()
+        self.assertIsNotNone(inst)
+        kwargs = FakeAsyncCamoufoxCtx.captured_kwargs[-1]
+        self.assertIs(kwargs["geoip"], False)
+        self.assertTrue(kwargs["proxy"]["server"].startswith("http://127.0.0.1:"))
+
+
 class TestEphemeralCamoufoxUserAgent(unittest.IsolatedAsyncioTestCase):
     """cf_clearance is bound to the UA that earned it, so the solution must
     report the UA the page actually sent - not DEFAULT_USER_AGENT, which

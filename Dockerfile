@@ -57,6 +57,11 @@ from camoucat.pkgman import launch_path
 browser = Path(launch_path())
 assert browser.is_file(), f"paired Camoucat executable not installed: {browser}"
 print(f"Verified paired browser: {browser}")
+# `camoucat fetch` downloads the GeoIP database once the geoip extra is installed; check it
+# loads so CAMOUFOX_GEOIP_ON_PROXY works on the first proxied launch without a download.
+from camoucore.geolocation import ALLOW_GEOIP, get_geolocation
+assert ALLOW_GEOIP, "camoucat[geoip] extra (maxminddb) is not installed"
+print(f"Verified GeoIP database: 8.8.8.8 -> {get_geolocation('8.8.8.8').as_config()['timezone']}")
 EOF
 # Newer bundles store each font once under an OS-set group (L, LM, LMW, ..., per
 # fonts/groups.json); older ones ship fonts/<os>/. Keep only what Linux reads, and fail on
@@ -126,13 +131,15 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 RUN python -c "from camoucore.fpgen_model import ensure_fpgen_model, is_pinned; ensure_fpgen_model(); assert is_pinned(), 'fpgen model not pinned'"
 
 COPY --from=deps /app/.cache/camoucat /app/.cache/camoucat
+# GeoIP database (~120MB, refreshed weekly in place); the entrypoint hands it to PUID/PGID.
+COPY --from=deps /app/.cache/camoucore /app/.cache/camoucore
 
 COPY app ./app
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN mkdir -p data /app/home /app/.cache/camoucat/tmp /app/.cache/camoucat/fontconfig \
     && chmod 1777 /app/.cache/camoucat/tmp /app/.cache/camoucat/fontconfig \
     && chmod +x /usr/local/bin/docker-entrypoint.sh \
-    && chmod -R a+rX /app/.cache/camoucat \
+    && chmod -R a+rX /app/.cache/camoucat /app/.cache/camoucore \
     && rm -rf /usr/local/lib/python*/site-packages/setuptools* \
               /usr/local/lib/python*/site-packages/pip* \
               /opt/venv/lib/python*/site-packages/setuptools* \

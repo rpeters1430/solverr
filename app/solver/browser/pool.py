@@ -296,6 +296,9 @@ class CamoufoxPool:
             humanize=True,
             disable_coop=True,
             os="linux",
+            # Pooled instances serve no-proxy requests. Camoucat would otherwise auto-enable
+            # geoip for any proxy not named "localhost", including our 127.0.0.1 egress proxy.
+            geoip=False,
             config={'forceScopeAccess': True},
             firefox_user_prefs=firefox_user_prefs(),
             # "mw:" scripts for the Cloudflare challenge-page capture; off unless the paid solver is set.
