@@ -16,7 +16,7 @@ services:
       - no-new-privileges:true
     tmpfs:
       - /tmp:size=512M,mode=1777
-      - /app/.cache/camoufox/tmp:size=512M,mode=1777
+      - /app/.cache/camoucat/tmp:size=512M,mode=1777
     environment:
       PORT: "8191"
       HOST: "0.0.0.0"

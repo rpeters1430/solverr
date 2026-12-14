@@ -9,7 +9,8 @@ from app.egress_proxy import egress_proxy
 from app.solver.browser.models import _PooledCamoufox
 
 try:
-    from camoufox.async_api import AsyncCamoufox
+    # Camoufox is now Camoucat upstream; the app keeps its Camoufox names for config compatibility.
+    from camoucat.async_api import AsyncCamoucat as AsyncCamoufox
     CAMOUFOX_AVAILABLE = True
 except ImportError:
     CAMOUFOX_AVAILABLE = False
@@ -295,6 +296,9 @@ class CamoufoxPool:
             humanize=True,
             disable_coop=True,
             os="linux",
+            # Pooled instances serve no-proxy requests. Camoucat would otherwise auto-enable
+            # geoip for any proxy not named "localhost", including our 127.0.0.1 egress proxy.
+            geoip=False,
             config={'forceScopeAccess': True},
             firefox_user_prefs=firefox_user_prefs(),
             # "mw:" scripts for the Cloudflare challenge-page capture; off unless the paid solver is set.

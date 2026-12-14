@@ -35,7 +35,8 @@ jobs:
       - name: Set up Python 3.14
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
-          python-version: "3.15.3"
+          # Matches the Docker image; camoucore (Camoucat's driver) requires Python <3.15.
+          python-version: "3.14.8"
           cache: "pip"
 
       - name: Install dependencies
@@ -241,6 +242,23 @@ jobs:
             docker logs solverr-nonroot
             exit 1
           fi
+          # GeoIP (CAMOUFOX_GEOIP_ON_PROXY) as the same UID/GID: real launch options from the
+          # baked database, and telemetry left off by default.
+          docker exec -i -u 1000:10 -e HOME=/app/home solverr-nonroot python - <<'PY'
+          import json, os
+          from camoucat.utils import launch_options
+          from camoucore.camoucat.telemetry import telemetry_enabled
+          from camoucore.camoucat.product import PRODUCT
+          assert os.environ.get("CAMOUCAT_TELEMETRY") == "0", os.environ.get("CAMOUCAT_TELEMETRY")
+          assert not telemetry_enabled(PRODUCT, None), "Camoucat telemetry is on"
+          opts = launch_options(geoip="8.8.8.8", os="linux", headless=True, i_know_what_im_doing=True)
+          env = opts.get("env") or {}
+          blob = "".join(v for k, v in sorted(env.items(), key=lambda kv: kv[0]) if k.startswith("CAMOU_CONFIG_"))
+          config = json.loads(blob)
+          assert config.get("timezone") == "America/Los_Angeles", config.get("timezone")
+          assert "geolocation:latitude" in config
+          print("GeoIP launch options OK:", config["timezone"], config.get("locale:region"))
+          PY
 
       - name: Tear down non-root smoke test container
         if: always()

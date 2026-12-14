@@ -17,7 +17,7 @@ services:
     # Browser scratch in RAM: no SSD wear and no HDD spin-ups on a NAS.
     tmpfs:
       - /tmp:size=512M,mode=1777
-      - /app/.cache/camoufox/tmp:size=512M,mode=1777
+      - /app/.cache/camoucat/tmp:size=512M,mode=1777
     # Works as root, but Camoufox hangs under cap_drop: ALL with PUID/PGID. Uncomment only without PUID/PGID:
     # cap_drop:
     #   - ALL

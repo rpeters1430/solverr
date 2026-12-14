@@ -88,7 +88,7 @@ services:
       - no-new-privileges:true
     tmpfs:
       - /tmp:size=512M,mode=1777
-      - /app/.cache/camoufox/tmp:size=512M,mode=1777
+      - /app/.cache/camoucat/tmp:size=512M,mode=1777
     environment:
       PORT: "8191"
       HOST: "0.0.0.0"
@@ -145,7 +145,7 @@ docker run -d \
   --shm-size=1g \
   -p 8191:8191 \
   --tmpfs /tmp:size=512M,mode=1777 \
-  --tmpfs /app/.cache/camoufox/tmp:size=512M,mode=1777 \
+  --tmpfs /app/.cache/camoucat/tmp:size=512M,mode=1777 \
   -v /volume1/docker/solverr/data:/app/data \
   -e NAS_MODE=true \
   -e MAX_BROWSER_WORKERS=1 \
@@ -495,6 +495,7 @@ When the browser tier gives up on a challenge, Solverr saves a JPEG screenshot, 
 | `CAMOUFOX_POOL_IDLE_TIMEOUT_SECONDS` | `0` | Close warm browsers left unused this long (`0` keeps them until recycled); the pool relaunches on the next solve. Frees RAM on a NAS between bursts |
 | `CAMOUFOX_MEMORY_RECYCLE_PERCENT` | `85` | Under a container memory limit, retire a pooled browser on release once the cgroup working set passes this share of the limit (`0` disables) |
 | `CAMOUFOX_MIN_REPLACE_HEADROOM_MB` | `512` | Below this much free container memory, a retired browser is not replaced warm; the next solve launches one instead |
+| `CAMOUCAT_TELEMETRY` | `0` | Camoucat (formerly Camoufox) can report per-anti-bot-provider success/challenge/block counts and your proxy provider's domain (no URLs, cookies or IPs) to api.camoufox.com. Solverr turns this off by default; set `1` to opt in |
 | `USER_PREFS` | (empty) | Extra Firefox prefs for every Camoufox launch as a JSON object, e.g. `{"network.dns.blockDotOnion": false}`. Values must be strings, booleans or 32-bit integers; invalid JSON fails startup. `network.proxy.failover_direct=false` and `network.proxy.socks_remote_dns=true` are always enforced |
 | `CAMOUFOX_GEOIP_ON_PROXY` | `true` | When a request carries its own proxy (or Tier 4 fallback-proxy escalation fires), derive Camoufox's timezone/locale/geolocation/WebRTC-visible IP from that proxy's actual exit IP instead of the container's real location - avoids the classic "proxy IP in one country, browser fingerprint in another" mismatch. Costs one extra request through the proxy at launch time |
 | `REDIS_URL` | `None` | Optional Redis URL for distributed cookie cache & sessions - required when running multiple replicas, see [Horizontal Scaling](#-horizontal-scaling) |
@@ -561,7 +562,7 @@ Automated bot-detection sites aren't part of CI (they're third-party live servic
 | [browserscan.net](https://www.browserscan.net/en) | General bot-detection score, alternative to CreepJS |
 | [IPRoyal WebRTC leak test](https://iproyal.com/webrtc-leak-test/) | Confirms WebRTC reports the proxy's IP, not the container's real one, when a proxy is set |
 
-A regression on any of these after a Camoufox bump usually means a fingerprint field it randomizes changed shape upstream - check the diff of `python -m camoufox version` and the [Camoufox changelog](https://github.com/daijro/camoufox/releases) first.
+A regression on any of these after a Camoufox bump usually means a fingerprint field it randomizes changed shape upstream - check the diff of `python -m camoucat version` and the [Camoucat changelog](https://github.com/daijro/camoucat/releases) first.
 
 ---
 
