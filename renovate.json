@@ -45,6 +45,16 @@
       "allowedVersions": "<1.63"
     },
     {
+      "description": "Camoufox 0.5.10b4+ is a wrapper around the renamed camoucat package (new cache paths); migrate deliberately",
+      "matchManagers": [
+        "pip_requirements"
+      ],
+      "matchPackageNames": [
+        "camoufox"
+      ],
+      "allowedVersions": "<0.5.10b4"
+    },
+    {
       "description": "Keep Python on 3.14 to prevent Camoufox Base85 decoding error during browser startup",
       "matchPackageNames": [
         "python",
