@@ -13,9 +13,10 @@ SENSOR_COOKIES: Dict[str, Tuple[str, ...]] = {
     "ddos_guard": ("__ddg2_", "__ddg5_"),
 }
 
-# DataDome and AWS WAF set their cookie on the wall's own response, so finding one proves
-# nothing; only a value that wasn't there when the wall was first seen does.
-BLOCK_PAGE_COOKIES = frozenset({"datadome", "aws-waf-token"})
+# DataDome and AWS WAF set their cookie on the wall's own response, and DDoS-Guard's edge sets
+# `__ddg5_` (with `__ddg8_`-`__ddg10_`) on every response, so finding one proves nothing; only a
+# value that wasn't there when the wall was first seen does.
+BLOCK_PAGE_COOKIES = frozenset({"datadome", "aws-waf-token", "__ddg2_", "__ddg5_"})
 
 _ALL_SENSOR_NAMES = tuple({name for names in SENSOR_COOKIES.values() for name in names})
 

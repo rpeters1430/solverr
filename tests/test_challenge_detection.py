@@ -214,6 +214,25 @@ class TestIsChallengeWall(unittest.TestCase):
         self.assertFalse(self._wall("Tracker", "<footer>Protected by ddos-guard</footer>" + REAL_PAGE_BODY))
         self.assertTrue(self._wall("Tracker", '<script src="https://check.ddos-guard.net/check.js"></script>'))
 
+    def test_ddos_guard_embedded_form_captcha_is_not_a_wall(self):
+        # ddos-guard.net's own home page: a 200 with DDoS-Guard's captcha in its contact form.
+        title = "DDoS-Guard | Reliable DDoS Protection &amp; Mitigation"
+        html = (
+            '<div class="contact-form__footer"><div id="main-lastscreen-form-captcha" class="ddg-captcha-container" '
+            'data-sitekey="ABC" data-callback="cb"></div></div>' + REAL_PAGE_BODY
+        )
+        self.assertFalse(self._wall(title, html))
+        self.assertFalse(is_challenge_wall(detect_challenge(title, html, True, status=200), title, html, status=200))
+
+    def test_ddos_guard_walls(self):
+        self.assertEqual(detect_challenge("DDoS-Guard", "", check_content=False), "ddos_guard")
+        self.assertTrue(is_challenge_wall("ddos_guard", "DDoS-Guard", ""))
+        js = '<script src="/.well-known/ddos-guard/js-challenge/index.js"></script>'
+        self.assertEqual(detect_challenge("", js, True), "ddos_guard")
+        self.assertTrue(self._wall("", js))
+        # The captcha wall is served with a 403.
+        self.assertTrue(self._wall("", '<div class="ddg-captcha-container" data-sitekey="ABC"></div>', status=403))
+
     def test_clean_page_is_not_a_wall(self):
         self.assertFalse(self._wall("Home", REAL_PAGE_BODY))
         self.assertFalse(is_challenge_wall(None, "Home", "", status=403))

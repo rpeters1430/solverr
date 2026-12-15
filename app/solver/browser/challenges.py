@@ -14,7 +14,10 @@ CHALLENGE_MARKERS: Dict[str, List[str]] = {
         "_cf_chl_opt",
     ],
     "cloudflare_5s": ["attention required!", "ddos protection by cloudflare", "please wait 5 seconds"],
-    "ddos_guard": ["ddos-guard", "check.ddos-guard.net", "ddg-captcha", "ddos protection by ddos-guard"],
+    # The brand name rides on every page DDoS-Guard fronts (footers, its own site's title), and its
+    # embeddable form captcha (`ddg-captcha-container`) sits on real pages too; is_challenge_wall()
+    # decides whether a page carrying these is the wall.
+    "ddos_guard": ["/.well-known/ddos-guard/", "check.ddos-guard.net", "ddg-captcha", "ddg-l10n-title"],
     # Matched by has_recaptcha_widget() instead: the bare script path is also invisible v3.
     "recaptcha": [],
     "hcaptcha": ["h-captcha", "cf-hcaptcha", "hcaptcha.com/1/api", "js.hcaptcha.com", "newassets.hcaptcha.com"],
@@ -52,7 +55,9 @@ WALL_MARKERS: Dict[str, List[str]] = {
         "cf-error-details",
     ],
     "cloudflare_5s": ["attention required!", "ddos protection by cloudflare", "please wait 5 seconds"],
-    "ddos_guard": ["/.well-known/ddos-guard/js-challenge", "check.ddos-guard.net/check.js", "ddg-captcha", "ddg-l10n-title"],
+    # Not `ddg-captcha`: that class also marks DDoS-Guard's captcha embedded in a site's own forms.
+    # Its captcha wall is still caught by the "DDoS-Guard" title and the 403 it is served with.
+    "ddos_guard": ["/.well-known/ddos-guard/js-challenge", "check.ddos-guard.net/check.js", "ddg-l10n-title"],
     "imperva": ["incapsula incident id", "_incapsula_resource?swudnsai"],
     "datadome": [
         "captcha-delivery.com/captcha",
@@ -281,8 +286,11 @@ def detect_challenge(
         return declared
     title_lower = title.lower() if title else ""
     content_lower = active_challenge_markup(content).lower()
-    if is_challenge_title(title) and not any(t in title_lower for t in ("ddos-guard", "ddos protection by cloudflare")):
-        return "cloudflare_5s" if title_lower.startswith("attention required") else "cloudflare_turnstile"
+    if is_challenge_title(title):
+        if "ddos-guard" in title_lower:
+            return "ddos_guard"
+        if "ddos protection by cloudflare" not in title_lower:
+            return "cloudflare_5s" if title_lower.startswith("attention required") else "cloudflare_turnstile"
     for ctype, markers in CHALLENGE_MARKERS.items():
         if any(m in title_lower or (check_content and m in content_lower) for m in markers):
             return ctype
