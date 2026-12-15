@@ -75,6 +75,13 @@ class TestEarnedSensorCookie(unittest.TestCase):
         self.assertTrue(self._earned("ddos_guard", [_cookie("__ddg5_", "x")]))
         self.assertFalse(self._earned("ddos_guard", [_cookie("__ddg1_", "x")]))
 
+    def test_ddos_guard_edge_cookies_on_the_wall_prove_nothing(self):
+        # DDoS-Guard's edge sets __ddg5_ on every response, the wall's included.
+        wall = [_cookie("__ddg5_", "edge"), _cookie("__ddg1_", "id")]
+        baseline = sensor_snapshot(wall, self.HOST, BLOCK_PAGE_COOKIES)
+        self.assertFalse(self._earned("ddos_guard", wall, baseline))
+        self.assertTrue(self._earned("ddos_guard", wall + [_cookie("__ddg2_", "passed")], baseline))
+
     def test_block_page_cookie_snapshot_is_limited_to_the_named_cookies(self):
         cookies = [_cookie("datadome", "wall"), _cookie("aws-waf-token", "wall"), _cookie("cf_clearance", "c")]
         self.assertEqual(
