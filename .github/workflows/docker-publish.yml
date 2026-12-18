@@ -1,22 +1,23 @@
 name: Build and Publish Docker Image
-
-on:
+'on':
   push:
-    branches: [ "main" ]
-    tags: [ "v*.*.*", "v*.*", "v*" ]
+    branches:
+      - main
+    tags:
+      - v*.*.*
+      - v*.*
+      - v*
   pull_request:
-    branches: [ "main" ]
-  workflow_dispatch:
-
+    branches:
+      - main
+  workflow_dispatch: null
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
   DOCKER_BUILD_RECORD_UPLOAD: 'false'
   PUBLISH: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
-
 permissions:
   contents: read
-
 concurrency:
   group: docker-publish-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -27,44 +28,54 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+    
       - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-
+          
       - name: Set up Python 3.14
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
-          # Matches the Docker image; camoucore (Camoucat's driver) requires Python <3.15.
-          python-version: "3.14.11"
-          cache: "pip"
-
+          python-version: 3.14.11
+          cache: pip
+          
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt -r requirements-ci.txt
-
+          
       - name: Run Test Suite
         run: |
-          python -m unittest discover -s tests
-
+          python -m coverage run --branch --source=app -m unittest discover -s tests
+          python -m coverage report -m
+          python -m coverage xml
+          
+      - name: Upload Coverage to Codecov
+        continue-on-error: true
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./coverage.xml
+          fail_ci_if_error: false
+          
       - name: Set up Node for release notes renderer tests
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '26'
-
+          
       - name: Test release notes renderer
         run: node --test tests/test_release_notes_ui.js
-
+        
       - name: Lint (ruff)
         run: |
           ruff check app/
-
+          
       - name: Security scan (bandit, non-blocking)
         continue-on-error: true
         run: |
           bandit -r app -ll
-
+          
   build-and-push:
     name: Build & Push Docker Image (amd64 / UGREEN NASync)
     needs: test
@@ -73,18 +84,18 @@ jobs:
     permissions:
       contents: read
       packages: write
-
     steps:
+    
       - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           fetch-depth: 0
-
+          
       - name: Build versioned release notes
         id: release-notes
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: mikepenz/release-changelog-builder-action@fd5e5bd95bc816fdb5da704f80acfdb18895aca6 # v6.6.0
+        uses: mikepenz/release-changelog-builder-action@fd5e5bd95bc816fdb5da704f80acfdb18895aca6
         with:
           mode: COMMIT
           failOnError: true
@@ -102,7 +113,7 @@ jobs:
             }
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
+          
       - name: Embed changelog and image revision
         env:
           EVENT_BEFORE: ${{ github.event.before }}
@@ -140,21 +151,21 @@ jobs:
               }, output, ensure_ascii=False, indent=2)
               output.write('\n')
           PY
-
+          
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+        
       - name: Log in to GitHub Container Registry
         if: env.PUBLISH == 'true'
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
+          
       - name: Extract Docker metadata
         id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           flavor: latest=false
@@ -164,13 +175,12 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=sha,format=short
-
-      # Push only a candidate tag; release tags are updated after validation.
+            
       - name: Build candidate image
         id: build
         continue-on-error: true
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with: &candidate-build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with: &ref_0
           context: .
           file: ./Dockerfile
           platforms: linux/amd64
@@ -182,17 +192,17 @@ jobs:
           cache-to: type=gha,mode=max
           provenance: ${{ env.PUBLISH == 'true' }}
           sbom: ${{ env.PUBLISH == 'true' }}
-
+          
       - name: Wait before retrying candidate build
         if: steps.build.outcome == 'failure'
         run: sleep 15
-
+        
       - name: Retry candidate image build
         id: build-retry
         if: steps.build.outcome == 'failure'
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        with: *candidate-build
-
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
+        with: *ref_0
+        
       - name: Select exact image for validation
         id: candidate
         env:
@@ -205,7 +215,7 @@ jobs:
           else
             echo "ref=$LOCAL_TAG" >> "$GITHUB_OUTPUT"
           fi
-
+          
       - name: Smoke test the built image
         run: |
           docker run --rm --entrypoint sh "${{ steps.candidate.outputs.ref }}" \
@@ -222,11 +232,11 @@ jobs:
           echo "Health check did not pass in time. Container logs:"
           docker logs solverr-smoke
           exit 1
-
+          
       - name: Tear down smoke test container
         if: always()
         run: docker rm -f solverr-smoke || true
-
+        
       - name: Smoke test Camoufox as UGREEN UID/GID
         run: |
           docker run -d --name solverr-nonroot --shm-size=1g -p 8191:8191 \
@@ -259,19 +269,19 @@ jobs:
           assert "geolocation:latitude" in config
           print("GeoIP launch options OK:", config["timezone"], config.get("locale:region"))
           PY
-
+          
       - name: Tear down non-root smoke test container
         if: always()
         run: docker rm -f solverr-nonroot || true
-
       - name: Scan image for vulnerabilities (trivy)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+      
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
           image-ref: ${{ steps.candidate.outputs.ref }}
-          severity: "CRITICAL,HIGH"
-          exit-code: "1"
+          severity: CRITICAL,HIGH
+          exit-code: '1'
           ignore-unfixed: true
-
+          
       - name: Promote validated image to release tags
         if: env.PUBLISH == 'true'
         env:
@@ -283,7 +293,7 @@ jobs:
             [ -n "$tag" ] || continue
             docker buildx imagetools create -t "$tag" "$SOURCE"
           done <<< "$RELEASE_TAGS"
-
+          
       - name: Record validated image and rollback references
         if: env.PUBLISH == 'true'
         env:
@@ -299,7 +309,7 @@ jobs:
             echo "$RELEASE_TAGS"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-
+          
   create-release:
     name: Create GitHub release notes
     if: startsWith(github.ref, 'refs/tags/v')
@@ -308,13 +318,15 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+    
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
           persist-credentials: false
+          
       - name: Build release changelog
         id: changelog
-        uses: mikepenz/release-changelog-builder-action@fd5e5bd95bc816fdb5da704f80acfdb18895aca6 # v6.6.0
+        uses: mikepenz/release-changelog-builder-action@fd5e5bd95bc816fdb5da704f80acfdb18895aca6
         with:
           mode: COMMIT
           failOnError: true
@@ -332,6 +344,7 @@ jobs:
             }
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          
       - name: Create release if one does not already exist
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
