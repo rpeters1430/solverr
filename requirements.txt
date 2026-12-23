@@ -14,5 +14,5 @@ httpx==0.29.0
 python-multipart==0.0.37
 beautifulsoup4==4.15.0
 redis==8.2.1
-mcp==2.4.0
+mcp==2.4.1
 cryptography>=51.0.0,<51.1.0
