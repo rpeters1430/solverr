@@ -4,9 +4,10 @@ curl_cffi==0.18.0
 # Keep Playwright on the range supported by currently released Camoufox builds.
 playwright==1.62.0
 # Camoufox was renamed Camoucat upstream; `camoufox` on PyPI is now only a wrapper for it.
-# Each camoucat release pins its paired browser (0.5.11 -> v159.0-beta.47), so this line
-# decides which browser the Docker image ships. camoucore needs Python <3.15. The geoip
-# extra (maxminddb) backs CAMOUFOX_GEOIP_ON_PROXY; without it a geoip launch raises.
+# Each camoucat release pins its tested Camoucore and browser versions, so this line
+# determines which browser the Docker image ships. Keep Python 3.14 until newer
+# versions pass the full Docker validation. The geoip extra (maxminddb) backs
+# CAMOUFOX_GEOIP_ON_PROXY; without it a geoip launch raises.
 camoucat[geoip]==0.5.13
 pydantic==2.14.4
 psutil==7.2.2
