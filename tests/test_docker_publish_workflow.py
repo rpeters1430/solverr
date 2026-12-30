@@ -23,7 +23,17 @@ class TestDockerPublishWorkflow(unittest.TestCase):
         self.assertIn("COPY --from=deps /opt/venv /opt/venv", runtime)
         self.assertNotIn("COPY --from=deps /usr", runtime)
         self.assertIn("libyaml-0-2", runtime)
-        self.assertLess(runtime.index("libyaml-0-2"), runtime.index("ensure_fpgen_model"))
+        self.assertLess(runtime.index("libyaml-0-2"), runtime.index("CMD ["))
+
+    def test_browser_is_fetched_verified_and_copied_to_runtime(self):
+        dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text(encoding="utf-8")
+        deps, runtime = dockerfile.split("FROM base AS runtime", 1)
+        self.assertLess(deps.index("python -m camoucat fetch"), deps.index("assert browser.is_file()"))
+        self.assertIn("COPY --from=deps /app/.cache/camoucat /app/.cache/camoucat", runtime)
+        self.assertIn("COPY --from=deps /app/.cache/camoucore /app/.cache/camoucore", runtime)
+        smoke = next(step for step in self.steps if step["name"] == "Smoke test Camoufox as UGREEN UID/GID")
+        self.assertIn("/api/diagnostics/browser", smoke["run"])
+        self.assertIn('-e PUID=1000 -e PGID=10', smoke["run"])
 
     def test_candidate_retry_is_bounded_and_reuses_build_inputs(self):
         builds = [step for step in self.steps if step.get("id") in {"build", "build-retry"}]
