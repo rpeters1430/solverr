@@ -1,6 +1,6 @@
-fastapi==0.169.1
+fastapi==0.170.4
 uvicorn[standard]==0.58.0
-curl_cffi==0.17.1
+curl_cffi==0.18.0
 # Keep Playwright on the range supported by currently released Camoufox builds.
 playwright==1.62.0
 # Camoufox was renamed Camoucat upstream; `camoufox` on PyPI is now only a wrapper for it.
