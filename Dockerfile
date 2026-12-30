@@ -125,11 +125,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
-# camoucore pins fpgen's fingerprint model (dated 2038 so fpgen's five-week refresh never
-# fires); `camoucat fetch` installs it into the root-owned venv. A PUID/PGID user can't write
-# there, so verify as root that it survived the COPY rather than failing on the first launch.
-RUN python -c "from camoucore.fpgen_model import ensure_fpgen_model, is_pinned; ensure_fpgen_model(); assert is_pinned(), 'fpgen model not pinned'"
-
+# Camoucore 0.9+ replaced FPGen with BrowserForge. The fetch command verifies its
+# model before this stage; the Docker workflow then tests a real non-root browser
+# launch in the final image. Avoid depending on removed private model helpers.
 COPY --from=deps /app/.cache/camoucat /app/.cache/camoucat
 # GeoIP database (~120MB, refreshed weekly in place); the entrypoint hands it to PUID/PGID.
 COPY --from=deps /app/.cache/camoucore /app/.cache/camoucore
